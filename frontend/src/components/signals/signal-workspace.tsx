@@ -4,7 +4,7 @@ import { tabVisible } from "@/lib/visible";
 import { dailyPriceChange, dailyChangeLabel, dailyChangePercentLabel } from "@/lib/oanda/price-change";
 import { candleEnd, candleHealth } from "@/lib/strategy/candle-clock";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTheme } from "next-themes";
 import {
@@ -101,6 +101,7 @@ import {
 import { useMarketStream } from "@/lib/market-stream/use-market-stream";
 import { VolumeProfileQuoteBuffer, type LiveVolumeProfile } from "@/lib/volume-profile";
 import { useChartTradePL, usePendingExitPL } from "@/lib/market-stream/use-chart-trade-pl";
+import { bidChartSpreadBounds } from "@/lib/market-stream/chart-trade-pl";
 import { TradeSheetSummary } from "@/components/signals/trade-sheet-summary";
 import { useForegroundRefresh } from "@/lib/use-foreground-refresh";
 import { getMarketCondition } from "@/lib/strategy/session";
@@ -592,12 +593,11 @@ function displacementBox(key: string, candle: DisplacementCandle): ChartBox {
   };
 }
 
-/** Keep the News trade's time-exit countdown alongside its cash P/L. */
-function newsFillLabel(entry: PendingManualEntry, now: number, profitLoss: string) {
+function newsEntryLabel(entry: PendingManualEntry, now: number) {
   const meta = entry.metadata as { mode?: string; timeExitAt?: string | null };
   if (meta.mode !== "news" || entry.triggerPrice === null) return null;
   const minutesLeft = meta.timeExitAt ? Math.max(0, Math.ceil((Date.parse(meta.timeExitAt) - now) / 60_000)) : null;
-  return `${profitLoss}${minutesLeft === null ? "" : ` · ${minutesLeft}m`}`;
+  return minutesLeft === null ? "Entry" : `Entry · ${minutesLeft}m`;
 }
 
 function fvgBox(key: string, fvg: FvgZone): ChartBox {
@@ -992,7 +992,8 @@ function applyTickToCandles(
 
   const { tickBucket, lastBucket, interval } = buckets;
   const precision = precisionForInstrument(tick.instrument);
-  const close = Number(tick.mid.toFixed(precision));
+  // The chart draws bid candles (MT5-style), so the forming bar follows the bid.
+  const close = Number(tick.bid.toFixed(precision));
   const candles = [...series.candles];
   const last = candles[candles.length - 1]!;
 
@@ -1842,6 +1843,7 @@ function ChartFullscreenView({
   changeLabel,
   positive,
   position,
+  openTradeStatus,
   pendingOrder,
   timeframe,
   onTimeframe,
@@ -1860,6 +1862,7 @@ function ChartFullscreenView({
   changeLabel: string;
   positive: boolean;
   position: { label: string; r: number | null } | null;
+  openTradeStatus: ReactNode;
   pendingOrder: { direction: "long" | "short"; onSelect: () => void } | null;
   timeframe: ChartTimeframe;
   onTimeframe: (value: ChartTimeframe) => void;
@@ -1958,7 +1961,7 @@ function ChartFullscreenView({
             <strong className="metric-number">{price}</strong>
             <small className={`metric-number ${positive ? "is-up" : "is-down"}`}>{changeLabel}</small>
           </span>
-          {position ? (
+          {!openTradeStatus && position ? (
             <>
               <span className="gx-fs-rule gx-fs-wide" aria-hidden="true" />
               <span className={`gx-fs-position metric-number${position.r !== null && position.r < 0 ? " is-down" : ""}`}>
@@ -1969,6 +1972,7 @@ function ChartFullscreenView({
           ) : null}
         </div>
 
+        {openTradeStatus}
         {pendingOrder ? (
           <button
             type="button"
@@ -3287,7 +3291,7 @@ export function SignalWorkspace({
     try {
       const [candlesResponse, pricingResponse] = await Promise.all([
         fetch(
-          apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=${candleCountForChartViewport(timeframe, range)}`),
+          apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=${candleCountForChartViewport(timeframe, range)}&price=B`),
           { credentials: "include", cache: "no-store" },
         ),
         fetch(apiUrl(`/api/oanda/pricing?instruments=${instrument}`), {
@@ -3587,12 +3591,27 @@ export function SignalWorkspace({
   const activeExitPrice = quote && quote.instrument === instrument && activeDirection
     ? (activeDirection === "long" ? quote.bid : quote.ask)
     : null;
-  const { label: activeTradePL, color: activeTradePLColor, targetLabel: activeTargetPL, stopAmountLabel: activeStopPL, formatExitPL } = useChartTradePL(
+  const { label: activeTradePL, color: activeTradePLColor, fillPrice, isLiveLoss, targetLabel: activeTargetPL, stopAmountLabel: activeStopPL, formatExitPL } = useChartTradePL(
     activeBrokerTradeId, instrument, activeDirection,
     activeManualTrade?.targetPrice ?? openPaperTrade?.target ?? null,
     activeManualTrade?.stopPrice ?? null,
     activeExitPrice,
   );
+  const visibleTradeDirection = replayActive || (focusTrade && focusTrade.closedAt !== null) ? null : activeDirection;
+  const activeQuote = visibleTradeDirection && quote?.instrument === instrument && quote.source === "oanda" ? quote : null;
+  const tradeOpenedAt = activeManualTrade?.triggeredAt ?? openPaperTrade?.openedAt;
+  const tradePLBadge = visibleTradeDirection ? (
+    <span className="nl-chart-trade-pl metric-number" style={{ "--trade-pl-color": activeTradePLColor } as CSSProperties}>
+      {activeTradePL}
+    </span>
+  ) : null;
+  const openTradeStatus = visibleTradeDirection ? (
+    <span className="nl-chart-open-trade">
+      <span>{visibleTradeDirection === "long" ? "Long" : "Short"}</span>
+      <span className="nl-mtrade-chip-status is-open">Open</span>
+      {tradePLBadge}
+    </span>
+  ) : null;
   // A resting order already carries the units it will fill with, so its TP and
   // SL can show money before it fills.
   const pendingUnits = typeof pendingManualEntry?.metadata.units === "number" ? pendingManualEntry.metadata.units : null;
@@ -3962,15 +3981,14 @@ export function SignalWorkspace({
       target: openPaperTrade.target,
       exit: openPaperTrade.exit,
       outcome: openPaperTrade.outcome,
-      entryLabel: activeTradePL,
-      entryColor: activeTradePLColor,
+      entryLabel: "Entry",
       targetLabel: activeTargetPL,
     }) : focusTrade ? null : openSignal ? ({
       entry: openSignal.entry,
       stop: openSignal.stop,
       target: openSignal.target,
     }) : null,
-    [activeManualTrade, openSignal, focusTrade, openPaperTrade, activeTradePL, activeTradePLColor, activeTargetPL],
+    [activeManualTrade, openSignal, focusTrade, openPaperTrade, activeTargetPL],
   );
   // News-mode zones come from the server's setup state (news-zone-overlay).
   // Only previews follow the live price, and only to the nearest pip, so the
@@ -4078,7 +4096,7 @@ export function SignalWorkspace({
       if (entry.status === "TRIGGERED" && entry.paperTradeStatus === "open" && entry.triggerPrice !== null) {
         const editing = levelDraftEntryId === entry.id;
         const lines: ChartReferenceLine[] = [
-          { key: `manual-entry-${entry.id}`, price: entry.triggerPrice, label: newsFillLabel(entry, pendingEntryClock, activeTradePL) ?? activeTradePL, color: activeTradePLColor, textColor: "#ffffff", dashed: false, lineWidth: 2 as const, onSelect: () => openManager(entry) },
+          { key: `manual-entry-${entry.id}`, price: entry.triggerPrice, label: newsEntryLabel(entry, pendingEntryClock) ?? "Entry", color: "#64748b", textColor: "#ffffff", dashed: false, lineWidth: 2 as const, showTagPrice: true, onSelect: () => openManager(entry) },
         ];
         if (entry.stopPrice !== null && !editing) lines.push({ key: `manual-stop-${entry.id}`, price: entry.stopPrice, label: activeStopPL ? `SL ${activeStopPL}` : "SL", color: "#e74c3c", textColor: "#ffffff", dashed: true, lineWidth: 1 as const, onSelect: () => openManager(entry) });
         if (entry.targetPrice !== null && !editing) lines.push({ key: `manual-target-${entry.id}`, price: entry.targetPrice, label: activeTargetPL, color: "#00b377", textColor: "#ffffff", dashed: true, lineWidth: 1 as const, onSelect: () => openManager(entry) });
@@ -4086,7 +4104,7 @@ export function SignalWorkspace({
       }
       return [];
     });
-  }, [instrument, levelDraftEntryId, pendingEntries, pendingEntryClock, selectedPairTrade?.id, activeTradePL, activeTradePLColor, activeTargetPL, activeStopPL, pendingManualEntry?.id, formatPendingExitPL]);
+  }, [instrument, levelDraftEntryId, pendingEntries, pendingEntryClock, selectedPairTrade?.id, activeTargetPL, activeStopPL, pendingManualEntry?.id, formatPendingExitPL]);
   const supportResistanceReferenceLines = useMemo(
     () => isChartIndicatorEnabled(enabledIndicators, "support-resistance")
       ? supportResistanceLines(chartIndicatorCandles, instrument)
@@ -4275,8 +4293,9 @@ export function SignalWorkspace({
       label: `SWING ${z.classification === "PULLBACK_REVERSAL" ? "A" : "B"} ${formatChartPrice(price, instrument)}`,
       color, textColor: "#ffffff", dashed: z.status !== "ELIGIBLE", lineWidth: 1 as const }));
   }), [instrument, swingZones]);
-  // The open trade's fill on the chart: an MT5-style buy/sell arrow on the
-  // fill candle, its tip on the fill price.
+  // The open trade's fill: an MT5-style deal arrow on the fill candle, blue
+  // and pointing up for a buy, red and pointing down for a sell, its tip on
+  // the fill price.
   const fillArrowBoxes = useMemo<ChartBox[]>(() => {
     const trade = selectedPairTrade;
     if (!trade || trade.status !== "TRIGGERED" || trade.paperTradeStatus !== "open" || trade.triggerPrice === null || !trade.triggeredAt) return [];
@@ -4291,25 +4310,27 @@ export function SignalWorkspace({
       fillArrow: { price: trade.triggerPrice, direction: trade.direction },
     }];
   }, [selectedPairTrade]);
-  // The price the open trade would close at, like MT5's Ask/Bid lines: a short
-  // buys back at the ask, a long sells at the bid. Compared with the entry
-  // line, it says whether the trade is in the money whatever the spread does.
-  const closePriceLines = useMemo<ChartReferenceLine[]>(() => {
-    const trade = selectedPairTrade;
-    if (!trade || trade.status !== "TRIGGERED" || trade.paperTradeStatus !== "open" || !quote || quote.instrument !== instrument) return [];
-    const short = trade.direction === "short";
-    const price = short ? quote.ask : quote.bid;
-    if (!Number.isFinite(price) || price <= 0) return [];
-    return [{
-      key: `close-price-${trade.id}`,
-      price,
-      label: short ? "Ask" : "Bid",
-      color: short ? "#e5322d" : "#1e6fff",
-      textColor: "#ffffff",
-      dashed: true,
-      lineWidth: 1 as const,
-    }];
-  }, [selectedPairTrade, quote, instrument]);
+  const spreadBox = useMemo<ChartBox | null>(() => {
+    if (fillPrice === null || !activeQuote || !tradeOpenedAt) return null;
+    const openedAt = Date.parse(tradeOpenedAt);
+    const quotedAt = Date.parse(activeQuote.time);
+    if (!Number.isFinite(openedAt) || !Number.isFinite(quotedAt) || quotedAt < openedAt) return null;
+    const bounds = bidChartSpreadBounds(fillPrice, activeQuote.bid, activeQuote.ask);
+    if (!bounds) return null;
+
+    return {
+      key: "live-trade-spread",
+      startTime: tradeOpenedAt,
+      // Box end times are exclusive, so include the second of the latest quote.
+      endTime: new Date(quotedAt + 1_000).toISOString(),
+      ...bounds,
+      color: isLiveLoss ? "#e5322d" : "#64748b",
+      label: "Spread",
+    };
+  }, [activeQuote, fillPrice, isLiveLoss, tradeOpenedAt]);
+  const bidMarker = activeQuote
+    ? { price: activeQuote.bid, closesTrade: visibleTradeDirection === "long", inLoss: isLiveLoss }
+    : null;
   const chartBoxes = useMemo(
     () => [
       ...fillArrowBoxes,
@@ -4318,8 +4339,9 @@ export function SignalWorkspace({
       ...amdSessionBoxes,
       ...amdDays.flatMap((day) => day.fvg ? [fvgBox(`amd-${day.day}-fvg`, day.fvg)] : []),
       ...amdRangeBoxes(amdRanges, amdFvgEnabled),
+      ...(spreadBox ? [spreadBox] : []),
     ],
-    [fillArrowBoxes, newsOverlay.boxes, replayActive, swingZoneBoxes, amdSessionBoxes, amdDays, amdFvgEnabled, amdRanges],
+    [fillArrowBoxes, newsOverlay.boxes, replayActive, swingZoneBoxes, amdSessionBoxes, amdDays, amdFvgEnabled, amdRanges, spreadBox],
   );
   const lastDaySrReferenceLines = useMemo(
     () => isChartIndicatorEnabled(enabledIndicators, "last-day-sr")
@@ -4447,7 +4469,6 @@ export function SignalWorkspace({
       // A pending order belongs to live trading and would reveal a current
       // decision in a historical replay. Technical indicators remain visible.
       ...(replayActive ? [] : pendingEntryReferenceLines),
-      ...(replayActive ? [] : closePriceLines),
       ...(replayActive ? [] : newsOverlayLines),
       ...(replayActive ? [] : swingZoneLines),
       ...supportResistanceReferenceLines,
@@ -4458,11 +4479,11 @@ export function SignalWorkspace({
       ...frozen4hReferenceLines,
       ...(patternOverlay.lines.length ? [] : breakoutReferenceLines),
     ],
-    [breakoutReferenceLines, closePriceLines, fibonacciReferenceLines, frozen4hReferenceLines, lastDaySrReferenceLines, newsOverlayLines, swingZoneLines, patternOverlay.lines, pendingEntryReferenceLines, replayActive, sessionSrReferenceLines, supportResistance15mReferenceLines, supportResistanceReferenceLines],
+    [breakoutReferenceLines, fibonacciReferenceLines, frozen4hReferenceLines, lastDaySrReferenceLines, newsOverlayLines, swingZoneLines, patternOverlay.lines, pendingEntryReferenceLines, replayActive, sessionSrReferenceLines, supportResistance15mReferenceLines, supportResistanceReferenceLines],
   );
   const fullscreenBareReferenceLines = useMemo(
-    () => chartReferenceLines.filter((line) => !pendingEntryReferenceLines.includes(line) && !closePriceLines.includes(line)),
-    [chartReferenceLines, closePriceLines, pendingEntryReferenceLines],
+    () => chartReferenceLines.filter((line) => !pendingEntryReferenceLines.includes(line)),
+    [chartReferenceLines, pendingEntryReferenceLines],
   );
   // The chart refreshes paper trades in the background. Depending on the whole
   // trade object here made an otherwise identical refresh look like a new
@@ -4560,7 +4581,7 @@ export function SignalWorkspace({
       try {
         const [candlesResponse, pricingResponse] = await Promise.all([
           fetch(
-            apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=${candleCountForChartViewport(timeframe, range)}`),
+            apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=${candleCountForChartViewport(timeframe, range)}&price=B`),
             { credentials: "include", signal: controller.signal },
           ),
           fetch(apiUrl(`/api/oanda/pricing?instruments=${instrument}`), {
@@ -4641,7 +4662,7 @@ export function SignalWorkspace({
     try {
       const firstCandle = currentSeries.candles[0]!;
       const response = await fetch(
-        apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=1500&to=${encodeURIComponent(firstCandle.time)}`),
+        apiUrl(`/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[timeframe]}&count=1500&to=${encodeURIComponent(firstCandle.time)}&price=B`),
         { credentials: "include", signal: AbortSignal.timeout(15_000) },
       );
 
@@ -5055,6 +5076,7 @@ export function SignalWorkspace({
               levels={setupLevels}
               enabledIndicators={enabledIndicators}
               liveCandle={liveCandle}
+              bidMarker={bidMarker}
               liveVolumeProfile={liveVolumeProfile}
               variant={chartVariant}
               range={range}
@@ -5076,6 +5098,7 @@ export function SignalWorkspace({
               onPositionToolChange={setPositionTool}
               onPositionToolSubmit={submitPositionTool}
             />
+            {openTradeStatus ? <div className="pointer-events-none absolute left-3 top-3 z-10">{openTradeStatus}</div> : null}
             {focusTrade && focusTrade.closedAt !== null ? (
               <div className="absolute inset-x-0 top-0 z-10">
                 <TradeFocusBar trade={focusTrade} onClear={clearEmbeddedFocusTrade} />
@@ -5281,6 +5304,7 @@ export function SignalWorkspace({
               levels={replayActive ? null : setupLevels}
               enabledIndicators={enabledIndicators}
               liveCandle={replayActive ? null : liveCandle}
+              bidMarker={bidMarker}
               liveVolumeProfile={liveVolumeProfile}
               variant={chartVariant}
               range={range}
@@ -5323,11 +5347,12 @@ export function SignalWorkspace({
                 disabled={replayActive || Boolean(levelEdit) || !mobileTradeActionReady}
                 aria-haspopup="dialog"
                 aria-expanded={tradeSheetOpen}
-                aria-label={chipDirection ? `Trade controls for ${activePair}` : "Active trades across pairs"}
+                aria-label={chipDirection ? `Trade controls for ${activePair}${tradePLBadge && chipStatus === "Open" ? `, ${activeTradePL}` : ""}` : "Active trades across pairs"}
               >
                 {chipDirection ? <>
                   <span className={chipDirection === "long" ? "is-long" : "is-short"}>{chipDirection === "long" ? "Long" : "Short"}</span>
                   <span className={`nl-mtrade-chip-status is-${chipStatus.toLowerCase()}`}>{chipStatus}</span>
+                  {chipStatus === "Open" ? tradePLBadge : null}
                   {pairTrades.length > 1 ? <span className="nl-mtrade-chip-count">{pairTrades.length} trades</span> : null}
                 </> : <><span>Active trades</span><span className="nl-mtrade-chip-count">{otherTradePairs.length} {otherTradePairs.length === 1 ? "pair" : "pairs"}</span></>}
                 <ChevronDown aria-hidden="true" />
@@ -5610,6 +5635,7 @@ export function SignalWorkspace({
                     instrument={instrument}
                     timeframe={CHART_TIMEFRAME_LABELS[timeframe]}
                     candle={replayActive ? replaySeries.candles.at(-1) : liveCandle ?? replaySeries.candles.at(-1)}
+                    openTradeStatus={openTradeStatus}
                     indicators={CHART_INDICATORS.filter((option) => option.group === "overlay" && enabledIndicators.includes(option.value))}
                     onRemoveIndicator={(value) => setEnabledIndicators((current) => current.filter((indicator) => indicator !== value))}
                   />
@@ -5620,6 +5646,7 @@ export function SignalWorkspace({
                     levels={!replayActive && overlayPreferences.levels ? setupLevels : null}
                     enabledIndicators={enabledIndicators}
                     liveCandle={replayActive ? null : liveCandle}
+                    bidMarker={bidMarker}
                     liveVolumeProfile={liveVolumeProfile}
                     variant={chartVariant}
                     range={range}
@@ -5765,6 +5792,7 @@ export function SignalWorkspace({
           changeLabel={priceStats.changeLabel}
           positive={priceStats.positive}
           position={fullscreenPosition}
+          openTradeStatus={openTradeStatus}
           pendingOrder={fullscreenPendingOrder ? {
             direction: fullscreenPendingOrder.direction,
             onSelect: () => openPendingEntryManager(fullscreenPendingOrder),
@@ -5803,6 +5831,7 @@ export function SignalWorkspace({
               levels={!replayActive && overlayPreferences.levels ? setupLevels : null}
               enabledIndicators={enabledIndicators}
               liveCandle={replayActive ? null : liveCandle}
+              bidMarker={bidMarker}
               liveVolumeProfile={liveVolumeProfile}
               variant={chartVariant}
               range={range}

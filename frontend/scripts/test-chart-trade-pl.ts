@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { formatTradePL } from "../src/lib/format/trade-pl";
-import { chartTargetPL, chartTradePLColor } from "../src/lib/market-stream/chart-trade-pl";
+import { bidChartSpreadBounds, chartTargetPL, chartTradePLColor } from "../src/lib/market-stream/chart-trade-pl";
 
 assert.equal(formatTradePL(47.126, "USD"), "P/L +$47.13");
 assert.equal(formatTradePL(-18.75, "USD"), "P/L −$18.75");
@@ -25,6 +25,21 @@ assert.equal(chartTradePLColor(-0.004), chartTradePLColor(0));
 assert.equal(chartTradePLColor(null), chartTradePLColor(0));
 near(chartTargetPL(fill, "EUR_USD", "long", "USD", 1.102), 200);
 near(chartTargetPL(fill, "EUR_USD", "short", "USD", 1.098), 200);
+// When the spread straddles entry, the bid candle can look profitable
+// for a short even though closing on the ask would realize a price loss.
+const bid = 1.09990;
+const ask = 1.10018;
+assert.ok(bid < fill.price && fill.price < ask);
+const shortPL = chartTargetPL(fill, "EUR_USD", "short", "USD", ask);
+assert.equal(formatTradePL(shortPL, "USD"), "P/L −$18.00");
+assert.equal(chartTradePLColor(shortPL), "#e74c3c");
+assert.equal(formatTradePL(chartTargetPL(fill, "EUR_USD", "long", "USD", bid), "USD"), "P/L −$10.00");
+const spreadBox = bidChartSpreadBounds(1.08195, 1.08186, 1.08214);
+assert.equal(spreadBox?.top, 1.08195);
+near(spreadBox?.bottom ?? null, 1.08167);
+near(bidChartSpreadBounds(1.08195, 1.08160, 1.08188)?.bottom ?? null, 1.08167);
+assert.equal(bidChartSpreadBounds(fill.price, bid, bid), null);
+assert.equal(bidChartSpreadBounds(fill.price, ask, bid), null);
 near(chartTargetPL({ price: 1.11289, units: 1_041_152 }, "EUR_USD", "short", "USD", 1.11231), 603.86816);
 near(chartTargetPL({ ...fill, units: 50_000 }, "EUR_USD", "long", "USD", 1.102), 100);
 near(chartTargetPL(yen, "USD_JPY", "long", "USD", 152, { gain: 0.0065, loss: 0.0067 }), 130);

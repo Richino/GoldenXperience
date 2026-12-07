@@ -48,6 +48,8 @@ export function useChartTradePL(brokerTradeId: string | null, instrument: string
   const stopAmountLabel = formatExitPL(stop);
   return {
     label: formatTradePL(amount, currency), color: chartTradePLColor(currency ? amount : null),
+    fillPrice: fill?.price ?? null,
+    isLiveLoss: live !== null && live < 0,
     targetLabel: `TP ${targetAmountLabel}`,
     stopAmountLabel: stopAmountLabel === "—" ? null : stopAmountLabel,
     formatExitPL,

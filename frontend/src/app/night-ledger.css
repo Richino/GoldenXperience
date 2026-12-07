@@ -11963,6 +11963,16 @@ html:is(.dark, :not(.dark)) body .signals-view .nl-terminal .nl-ohlc {
   opacity: 0.75;
 }
 .setup-chart-price-countdown[hidden] { display: none; }
+.setup-chart-price-side {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  padding: 3px 6px;
+  border-radius: 4px 0 0 4px;
+  background: inherit;
+  font-size: 10px;
+  white-space: nowrap;
+}
 
 /* A level outside the visible range: an arrow toward it and its distance. */
 .setup-chart-level-tag-arrow {
@@ -12370,6 +12380,24 @@ html:is(.dark, :not(.dark)) body .signals-view .signals-chart-mobile .relative >
 .nl-mtrade-chip .is-long { color: var(--accent); font-weight: 650; }
 .nl-mtrade-chip .is-short { color: var(--danger); font-weight: 650; }
 .nl-mtrade-chip-count { color: var(--muted); }
+.nl-chart-open-trade {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--muted-strong);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.nl-chart-trade-pl {
+  color: color-mix(in srgb, var(--trade-pl-color) 70%, var(--foreground));
+  font-weight: 650;
+  white-space: nowrap;
+}
 .nl-mtrade-chip svg { width: 14px; height: 14px; color: var(--muted); }
 /* Light theme: the dark-mode smudge reads as dirt on cream. Float the chart's
    pills on frosted white with a hairline, a tight contact shadow and a wide

@@ -29,12 +29,14 @@ export function ChartOhlcReadout({
   instrument,
   timeframe,
   candle,
+  openTradeStatus,
   indicators = [],
   onRemoveIndicator,
 }: {
   instrument: string;
   timeframe: string;
   candle: Candle | null | undefined;
+  openTradeStatus?: ReactNode;
   indicators?: Array<{ value: string; label: string }>;
   onRemoveIndicator?: (value: string) => void;
 }) {
@@ -55,6 +57,7 @@ export function ChartOhlcReadout({
           <span className={tone}>{`${movePips >= 0 ? "+" : "−"}${Math.abs(movePips).toFixed(1)} p`}</span>
         ) : null}
       </div>
+      {openTradeStatus}
       {indicators.length && onRemoveIndicator ? (
         <div className="nl-ohlc-chips">
           {indicators.map((indicator) => (

@@ -214,6 +214,7 @@ export interface ChartReferenceLine {
   textColor: string;
   dashed?: boolean;
   lineWidth?: 1 | 2;
+  showTagPrice?: boolean;
   onSelect?: () => void;
 }
 
@@ -1115,6 +1116,7 @@ interface LevelTag {
   textColor: string;
   dashed: boolean;
   lineWidth?: 1 | 2;
+  showTagPrice?: boolean;
   onSelect?: () => void;
 }
 
@@ -1134,12 +1136,10 @@ function samePrice(left: number, right: number) {
 /**
  * Moves a level from the price it executes at onto the price this chart draws.
  *
- * The candles are mid (`price: "M"` on the OANDA request) but nothing executes
- * at the mid. A long is entered on the ask and closed on the bid; a short is
- * the reverse. Drawn raw, a short's target sits half a spread above where the
- * ask can actually reach it, so the wick crosses the line while the order is
- * still short of triggering — which is exactly how a USD/CHF short looked
- * filled while the broker still held it 0.3 pips away.
+ * The chart now draws bid candles, as MT5 does, so every level is drawn at its
+ * own price (`halfSpread` is 0): a level that executes on the bid is crossed
+ * exactly when it fills, and one that executes on the ask fills when the ask
+ * line reaches it. The offset stays for charts given a non-zero half spread.
  *
  * Positive `side` for levels that execute on the bid, negative on the ask.
  */
@@ -1192,6 +1192,7 @@ function setupLevelTags(
     {
       key: "entry",
       label: levels.entryLabel ?? (compactLabels ? `Entry ${entryPrice} · R:R ${rewardR.toFixed(rewardR >= 10 ? 0 : 1)}` : `ENTRY ${entryPrice}`),
+      showTagPrice: levels.entryLabel === "Entry",
       price: toChartPrice(levels.entry, entrySide, halfSpread),
       color: levels.entryColor ?? palette.up,
       textColor: palette.onUp,
@@ -1270,6 +1271,7 @@ function overlayLevelTags(
       textColor: line.textColor,
       dashed: line.dashed ?? true,
       lineWidth: line.lineWidth ?? 2,
+      showTagPrice: line.showTagPrice,
       onSelect: line.onSelect,
     });
   }
@@ -1636,6 +1638,7 @@ function paintLastPriceOverlay(args: {
   mainSeries: ISeriesApi<SeriesType>;
   candles: Candle[];
   latestClose: number | null;
+  liveBidPrice: number | null;
   width: number;
   height: number;
   host: HTMLElement;
@@ -1644,7 +1647,7 @@ function paintLastPriceOverlay(args: {
   showBeacon: boolean;
 }) {
   const {
-    chart, mainSeries, candles, latestClose, width, height, host, dot, label, showBeacon,
+    chart, mainSeries, candles, latestClose, liveBidPrice, width, height, host, dot, label, showBeacon,
   } = args;
 
   if (!candles.length || width <= 0 || height <= 0) {
@@ -1656,15 +1659,17 @@ function paintLastPriceOverlay(args: {
   const close = latestClose ?? candles[lastIndex]!.close;
   const rawX = chart.timeScale().logicalToCoordinate(lastIndex as Logical);
   const rawY = mainSeries.priceToCoordinate(close);
+  const labelPrice = liveBidPrice ?? close;
+  const labelY = liveBidPrice === null ? rawY : mainSeries.priceToCoordinate(liveBidPrice);
   host.hidden = false;
-  label.hidden = rawY === null || !Number.isFinite(close);
-  if (rawY !== null && Number.isFinite(close)) {
+  label.hidden = labelY === null || !Number.isFinite(labelPrice);
+  if (labelY !== null && Number.isFinite(labelPrice)) {
     const axisWidth = `${chart.priceScale("right").width()}px`;
     const chartRoot = host.parentElement;
     if (chartRoot && chartRoot.style.getPropertyValue("--setup-chart-axis-width") !== axisWidth) {
       chartRoot.style.setProperty("--setup-chart-axis-width", axisWidth);
     }
-    const text = mainSeries.priceFormatter().format(close);
+    const text = mainSeries.priceFormatter().format(labelPrice);
     const value = label.children[0] as HTMLElement | undefined;
     const countdown = label.children[1] as HTMLElement | undefined;
     const target = value ?? label;
@@ -1676,7 +1681,7 @@ function paintLastPriceOverlay(args: {
     }
     const paneHeight = chart.panes()[0]?.getHeight() ?? height;
     const halfLabel = label.offsetHeight / 2;
-    const y = Math.max(halfLabel, Math.min(rawY, paneHeight - halfLabel));
+    const y = Math.max(halfLabel, Math.min(labelY, paneHeight - halfLabel));
     const transform = `translate3d(0, ${y}px, 0) translateY(-50%)`;
     if (label.style.transform !== transform) label.style.transform = transform;
   }
@@ -1693,6 +1698,7 @@ export function SetupChart({
   levels,
   enabledIndicators,
   liveCandle,
+  bidMarker = null,
   liveVolumeProfile,
   variant = "candle",
   range = "1M",
@@ -1725,6 +1731,7 @@ export function SetupChart({
   levels: SetupLevels | null;
   enabledIndicators: ChartIndicator[];
   liveCandle?: Candle | null;
+  bidMarker?: { price: number; closesTrade: boolean; inLoss: boolean } | null;
   liveVolumeProfile?: LiveVolumeProfile | null;
   variant?: ChartVariant;
   range?: ChartRange;
@@ -1792,6 +1799,11 @@ export function SetupChart({
   const lastPriceHostRef = useRef<HTMLDivElement>(null);
   const lastPriceDotRef = useRef<HTMLSpanElement>(null);
   const lastPriceLabelRef = useRef<HTMLSpanElement>(null);
+  const liveBidPrice = bidMarker?.price ?? null;
+  const liveBidPriceRef = useRef(liveBidPrice);
+  useEffect(() => {
+    liveBidPriceRef.current = liveBidPrice;
+  }, [liveBidPrice]);
   const paintLastPriceRef = useRef<() => void>(() => {});
   const latestChartTimeRef = useRef<number | null>(
     latestCandleChartTime(series.candles),
@@ -1809,16 +1821,12 @@ export function SetupChart({
   // (auto-scaling off). Cleared when the view is reset to the latest candles,
   // which restores automatic price framing.
   /**
-   * Half the live spread, in price. Held in a ref because the spread changes on
-   * every tick and the level lines are built inside the chart-creation effect —
-   * depending on it there would tear the chart down continuously. The lines are
-   * placed with the spread current when they are drawn, which is close enough
-   * for a sub-pip offset, and they are redrawn whenever the levels change.
+   * How far levels are shifted onto the drawn candles. The candles are bid
+   * (MT5-style), the price levels execute against, so levels draw at their own
+   * price and this stays 0. Held in a ref because the level lines are built
+   * inside the chart-creation effect.
    */
-  const halfSpread =
-    spreadPips === null || spreadPips === undefined || !Number.isFinite(spreadPips)
-      ? 0
-      : (spreadPips * pipSizeFor(series.instrument)) / 2;
+  const halfSpread = 0;
   const halfSpreadRef = useRef(halfSpread);
   // The focused trade's own dashed entry line is only needed when nothing
   // else marks that entry: an open trade already carries its ENTRY level
@@ -2927,6 +2935,7 @@ export function SetupChart({
     referenceLine?.label ?? "",
     referenceLine?.color ?? "",
     referenceLine?.textColor ?? "",
+    referenceLine?.showTagPrice ?? false,
     ...referenceLines.flatMap((line) => [
       line.key ?? "",
       line.price,
@@ -2935,6 +2944,7 @@ export function SetupChart({
       line.textColor,
       line.dashed ?? true,
       line.lineWidth ?? 1,
+      line.showTagPrice ?? false,
     ]),
     ...patternTags.flatMap((line) => [line.key ?? "", line.price, line.label, line.color, line.textColor]),
   ].join("\0");
@@ -3087,6 +3097,7 @@ export function SetupChart({
           mainSeries,
           candles: candlesRef.current,
           latestClose: latestCloseRef.current,
+          liveBidPrice: liveBidPriceRef.current,
           width: containerWidthRef.current,
           height: chartHeightRef.current,
           host,
@@ -3264,12 +3275,13 @@ export function SetupChart({
           ref={lastPriceLabelRef}
           className="setup-chart-price-label"
           style={{
-            backgroundColor: lastPriceLabelColor,
+            backgroundColor: bidMarker?.inLoss ? "#b42318" : lastPriceLabelColor,
             color: palette.onUp,
           }}
         >
           <span className="setup-chart-price-value" />
           <span className="setup-chart-price-countdown" hidden />
+          {bidMarker?.closesTrade ? <span className="setup-chart-price-side">Close price (Bid)</span> : null}
         </span>
       </div>
       {placedTags.map((tag) => (
@@ -3294,11 +3306,11 @@ export function SetupChart({
           )}
           {(() => {
             const parts = splitLevelLabel(tag.label);
+            const tagPrice = tag.showTagPrice ? formatChartPrice(tag.price, series.instrument) : tag.away ? parts.price : null;
             return (
               <span className="setup-chart-level-tag-text">
                 {parts.name ? <span className="setup-chart-level-tag-name">{parts.name}</span> : null}
-                {/* On screen, the price axis already shows it; an off-screen level has no axis label. */}
-                {parts.price && tag.away ? <span className="setup-chart-level-tag-price">{parts.price}</span> : null}
+                {tagPrice ? <span className="setup-chart-level-tag-price">{tagPrice}</span> : null}
                 {parts.detail ? <span className="setup-chart-level-tag-detail">{parts.detail}</span> : null}
                 {tag.away ? <span className="setup-chart-level-tag-detail">{`${tag.away.pips.toFixed(1)} p ${tag.away.direction}`}</span> : null}
               </span>

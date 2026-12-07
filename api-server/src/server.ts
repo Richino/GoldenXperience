@@ -1260,7 +1260,9 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
       const granularity = GRANULARITIES.has(requestedGranularity) ? requestedGranularity : "M15";
       const requestedCount = Number(url.searchParams.get("count") || 64);
       const count = Number.isFinite(requestedCount) ? Math.min(5_000, Math.max(10, Math.floor(requestedCount))) : 64;
-      return json(request, response, await cachedCandles(instrument, granularity, count, url.searchParams.get("to") || undefined));
+      // price=B: bid candles for the chart; everything else reads the mid.
+      const price = url.searchParams.get("price")?.toUpperCase() === "B" ? "B" as const : "M" as const;
+      return json(request, response, await cachedCandles(instrument, granularity, count, url.searchParams.get("to") || undefined, price));
     }
     case "/api/strategy":
       return json(request, response, await getStrategySnapshot());
@@ -1351,13 +1353,13 @@ const candleCacheCleanup = setInterval(() => {
 }, 30_000);
 candleCacheCleanup.unref();
 
-function cachedCandles(instrument: Parameters<typeof getCandles>[0], granularity: string, count: number, to: string | undefined) {
-  const key = `${CANDLE_ALIGNMENT.version}|${instrument}|${granularity}|${count}|${to ?? ""}`;
+function cachedCandles(instrument: Parameters<typeof getCandles>[0], granularity: string, count: number, to: string | undefined, price: "M" | "B" = "M") {
+  const key = `${CANDLE_ALIGNMENT.version}|${instrument}|${granularity}|${count}|${to ?? ""}|${price}`;
   const now = Date.now();
   const hit = candleCache.get(key);
   if (hit && hit.expiresAt > now) return hit.result.then(value => ({ ...value, data: { ...value.data, provenance: value.data.provenance ? { ...value.data.provenance, cache: "HIT" as const, cacheAgeMs: now - Date.parse(value.data.provenance.receivedAt) } : undefined } }));
 
-  const result = getCandles(instrument, granularity, count, { to });
+  const result = getCandles(instrument, granularity, count, { to, price });
   candleCache.delete(key);
   const entry = { expiresAt: now + (to ? CANDLE_CACHE_HISTORY_MS : CANDLE_CACHE_LATEST_MS), result, settled: false };
   candleCache.set(key, entry);

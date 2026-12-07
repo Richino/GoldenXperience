@@ -1201,10 +1201,15 @@ export async function getPricing(
 }
 
 const candleFlights = new Map<string, Promise<{ data: CandleSeries; status: ConnectionStatus }>>();
-export function getCandles(instrument: MajorInstrument, granularity = "M15", count = 64, options: { to?: string; signal?: AbortSignal } = {}) {
+/**
+ * Candles for one pair. `price` "M" (default) is the mid, used by every
+ * strategy and analysis; "B" is the bid, used only to draw the chart the way
+ * MT5 does, so a sell level is crossed exactly when it executes.
+ */
+export function getCandles(instrument: MajorInstrument, granularity = "M15", count = 64, options: { to?: string; signal?: AbortSignal; price?: "M" | "B" } = {}) {
   if (options.signal) return loadCandles(instrument, granularity, count, options);
   const config = getConfig();
-  const key = `${config?.accountId}:${config?.environment}:${instrument}:${granularity}:${count}:${options.to ?? ""}:${CANDLE_ALIGNMENT.version}`;
+  const key = `${config?.accountId}:${config?.environment}:${instrument}:${granularity}:${count}:${options.to ?? ""}:${options.price ?? "M"}:${CANDLE_ALIGNMENT.version}`;
   const existing = candleFlights.get(key);
   if (existing) return existing;
   const request = loadCandles(instrument, granularity, count, options);
@@ -1217,7 +1222,7 @@ async function loadCandles(
   instrument: MajorInstrument,
   granularity = "M15",
   count = 64,
-  options: { to?: string; signal?: AbortSignal } = {},
+  options: { to?: string; signal?: AbortSignal; price?: "M" | "B" } = {},
 ): Promise<{
   data: CandleSeries;
   status: ConnectionStatus;
@@ -1234,7 +1239,7 @@ async function loadCandles(
 
   try {
     const params = new URLSearchParams({
-      price: "M",
+      price: options.price ?? "M",
       granularity,
       count: String(Math.min(5000, Math.max(1, count))),
       dailyAlignment: String(CANDLE_ALIGNMENT.dailyAlignment),
@@ -1262,23 +1267,25 @@ async function loadCandles(
     }
     if (response.instrument !== instrument || response.granularity !== granularity || !Array.isArray(response.candles)) throw new OandaRequestError("Candle instrument/granularity response mismatch.");
 
-    const candles = response.candles.flatMap((candle) =>
-      candle.mid
+    const component = options.price === "B" ? "bid" : "mid";
+    const candles = response.candles.flatMap((candle) => {
+      const ohlc = candle[component];
+      return ohlc
         ? [
             {
               time: candle.time,
-              open: Number(candle.mid.o),
-              high: Number(candle.mid.h),
-              low: Number(candle.mid.l),
-              close: Number(candle.mid.c),
+              open: Number(ohlc.o),
+              high: Number(ohlc.h),
+              low: Number(ohlc.l),
+              close: Number(ohlc.c),
               volume: candle.volume,
               complete: candle.complete,
             },
           ]
-        : [],
-    );
+        : [];
+    });
 
-    if (candles.length !== response.candles.length) throw new OandaRequestError("OANDA candles are missing midpoint prices.");
+    if (candles.length !== response.candles.length) throw new OandaRequestError(`OANDA candles are missing ${component} prices.`);
     const seen = new Set<number>();
     for (const c of candles) {
       const at = Date.parse(c.time);

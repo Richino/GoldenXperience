@@ -65,7 +65,7 @@ export default async function ChartPage({ searchParams }: { searchParams: Promis
   // with Close Trade.
   const [candleResult, paperTrades, pendingEntries, focusPrediction] = await Promise.all([
     getApiData<{ data: CandleSeries; status: ConnectionStatus }>(
-      `/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[initialTimeframe]}&count=${candleCountForChartViewport(initialTimeframe, initialRange)}`,
+      `/api/oanda/candles?instrument=${instrument}&granularity=${TIMEFRAME_TO_GRANULARITY[initialTimeframe]}&count=${candleCountForChartViewport(initialTimeframe, initialRange)}&price=B`,
     ),
     getApiData<{ trades: PaperChartTrade[] }>(
       `/api/paper-cycle/trades?instrument=${instrument}${focusTradeId ? `&trade=${focusTradeId}` : ""}`,

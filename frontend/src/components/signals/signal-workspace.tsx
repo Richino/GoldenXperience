@@ -4275,15 +4275,51 @@ export function SignalWorkspace({
       label: `SWING ${z.classification === "PULLBACK_REVERSAL" ? "A" : "B"} ${formatChartPrice(price, instrument)}`,
       color, textColor: "#ffffff", dashed: z.status !== "ELIGIBLE", lineWidth: 1 as const }));
   }), [instrument, swingZones]);
+  // The open trade's fill on the chart: an MT5-style buy/sell arrow on the
+  // fill candle, its tip on the fill price.
+  const fillArrowBoxes = useMemo<ChartBox[]>(() => {
+    const trade = selectedPairTrade;
+    if (!trade || trade.status !== "TRIGGERED" || trade.paperTradeStatus !== "open" || trade.triggerPrice === null || !trade.triggeredAt) return [];
+    return [{
+      key: `fill-arrow-${trade.id}`,
+      startTime: trade.triggeredAt,
+      endTime: trade.triggeredAt,
+      top: trade.triggerPrice,
+      bottom: trade.triggerPrice,
+      color: "#000000",
+      arrowOnly: true,
+      fillArrow: { price: trade.triggerPrice, direction: trade.direction },
+    }];
+  }, [selectedPairTrade]);
+  // The price the open trade would close at, like MT5's Ask/Bid lines: a short
+  // buys back at the ask, a long sells at the bid. Compared with the entry
+  // line, it says whether the trade is in the money whatever the spread does.
+  const closePriceLines = useMemo<ChartReferenceLine[]>(() => {
+    const trade = selectedPairTrade;
+    if (!trade || trade.status !== "TRIGGERED" || trade.paperTradeStatus !== "open" || !quote || quote.instrument !== instrument) return [];
+    const short = trade.direction === "short";
+    const price = short ? quote.ask : quote.bid;
+    if (!Number.isFinite(price) || price <= 0) return [];
+    return [{
+      key: `close-price-${trade.id}`,
+      price,
+      label: short ? "Ask" : "Bid",
+      color: short ? "#e5322d" : "#1e6fff",
+      textColor: "#ffffff",
+      dashed: true,
+      lineWidth: 1 as const,
+    }];
+  }, [selectedPairTrade, quote, instrument]);
   const chartBoxes = useMemo(
     () => [
+      ...fillArrowBoxes,
       ...newsOverlay.boxes,
       ...(replayActive ? [] : swingZoneBoxes),
       ...amdSessionBoxes,
       ...amdDays.flatMap((day) => day.fvg ? [fvgBox(`amd-${day.day}-fvg`, day.fvg)] : []),
       ...amdRangeBoxes(amdRanges, amdFvgEnabled),
     ],
-    [newsOverlay.boxes, replayActive, swingZoneBoxes, amdSessionBoxes, amdDays, amdFvgEnabled, amdRanges],
+    [fillArrowBoxes, newsOverlay.boxes, replayActive, swingZoneBoxes, amdSessionBoxes, amdDays, amdFvgEnabled, amdRanges],
   );
   const lastDaySrReferenceLines = useMemo(
     () => isChartIndicatorEnabled(enabledIndicators, "last-day-sr")
@@ -4411,6 +4447,7 @@ export function SignalWorkspace({
       // A pending order belongs to live trading and would reveal a current
       // decision in a historical replay. Technical indicators remain visible.
       ...(replayActive ? [] : pendingEntryReferenceLines),
+      ...(replayActive ? [] : closePriceLines),
       ...(replayActive ? [] : newsOverlayLines),
       ...(replayActive ? [] : swingZoneLines),
       ...supportResistanceReferenceLines,
@@ -4421,11 +4458,11 @@ export function SignalWorkspace({
       ...frozen4hReferenceLines,
       ...(patternOverlay.lines.length ? [] : breakoutReferenceLines),
     ],
-    [breakoutReferenceLines, fibonacciReferenceLines, frozen4hReferenceLines, lastDaySrReferenceLines, newsOverlayLines, swingZoneLines, patternOverlay.lines, pendingEntryReferenceLines, replayActive, sessionSrReferenceLines, supportResistance15mReferenceLines, supportResistanceReferenceLines],
+    [breakoutReferenceLines, closePriceLines, fibonacciReferenceLines, frozen4hReferenceLines, lastDaySrReferenceLines, newsOverlayLines, swingZoneLines, patternOverlay.lines, pendingEntryReferenceLines, replayActive, sessionSrReferenceLines, supportResistance15mReferenceLines, supportResistanceReferenceLines],
   );
   const fullscreenBareReferenceLines = useMemo(
-    () => chartReferenceLines.filter((line) => !pendingEntryReferenceLines.includes(line)),
-    [chartReferenceLines, pendingEntryReferenceLines],
+    () => chartReferenceLines.filter((line) => !pendingEntryReferenceLines.includes(line) && !closePriceLines.includes(line)),
+    [chartReferenceLines, closePriceLines, pendingEntryReferenceLines],
   );
   // The chart refreshes paper trades in the background. Depending on the whole
   // trade object here made an otherwise identical refresh look like a new

@@ -823,11 +823,9 @@ export function buildTradePath(
   if (!trade) return [];
 
   const entryTime = tradeEntryTime(candleTimes, trade);
-  // An open trade is just its entry point: the BUY / SELL arrow attaches to
-  // this series, and a marker only draws at a time the series has data for.
-  if (trade.exit === null) {
-    return entryTime === null ? [] : [{ time: entryTime as UTCTimestamp, value: trade.entry }];
-  }
+  // An open trade has no segment yet. A lone point would draw as a dot on the
+  // fill; the chart marks the fill with its own buy/sell arrow instead.
+  if (trade.exit === null) return [];
   const exitTime = tradeExitTime(candleTimes, trade);
   if (entryTime === null || exitTime === null || exitTime <= entryTime) return [];
 

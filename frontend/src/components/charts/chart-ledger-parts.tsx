@@ -540,7 +540,7 @@ export function ChartLevelBar({ levels, signal }: {
 }
 
 const newsDay = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/New_York" });
-const newsTime = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/New_York" });
+const newsTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "America/New_York" });
 
 function newsCountdown(timestamp: string, now: number) {
   const minutes = Math.max(0, Math.round((Date.parse(timestamp) - now) / 60_000));

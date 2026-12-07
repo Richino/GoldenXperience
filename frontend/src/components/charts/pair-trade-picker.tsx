@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Plus, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { PairAvatar } from "@/components/ui/pair-avatar";
 import { formatChartPrice } from "@/lib/chart-utils";
 import { useDragToDismiss } from "@/lib/use-drag-to-dismiss";
 import type { PendingManualEntry } from "@/types/pending-entry";
@@ -45,19 +46,49 @@ function newsStage(entry: PendingManualEntry, now: number) {
   return "sending";
 }
 
+/** Another pair with a live trade: its lead trade in words and whether it is open or pending. */
+export type OtherPairTrade = {
+  instrument: MajorInstrument;
+  detail: string;
+  direction: "long" | "short" | null;
+  open: boolean;
+  pending: boolean;
+};
+
+/** One other pair's card: flags, pair, its trade in a line, status, and a chevron to its chart. */
+export function OtherPairButton({ pair, onOpen }: { pair: OtherPairTrade; onOpen: () => void }) {
+  return (
+    <button type="button" className="nl-mtrade-pair pressable" onClick={onOpen}>
+      <PairAvatar instrument={pair.instrument} size={26} horizontal />
+      <span className="nl-mtrade-pair-copy">
+        <b>{pair.instrument.replace("_", "/")}</b>
+        <span className={pair.direction ? `is-${pair.direction}` : undefined}>{pair.detail}</span>
+      </span>
+      <span className="nl-mtrade-pair-status">
+        {pair.open ? <span className="nl-ts-badge is-open"><i aria-hidden="true" />Open</span> : null}
+        {pair.pending ? <span className="nl-ts-badge is-pending"><i aria-hidden="true" />Pending</span> : null}
+      </span>
+      <ChevronRight className="nl-mtrade-pair-go" aria-hidden="true" />
+    </button>
+  );
+}
+
 /**
  * Which of the pair's live trades the chart is showing. Only rendered while
  * the pair has an open or pending trade; the button opens a bottom drawer
  * (the Analyze drawer's sheet) listing them, plus "New trade", which clears
  * the chart so another can be placed.
  */
-export function PairTradePicker({ trades, selectedId, instrument, onSelect, now }: {
+export function PairTradePicker({ trades, selectedId, instrument, onSelect, now, otherPairs = [], onOpenPair }: {
   trades: PendingManualEntry[];
   selectedId: string | null;
   instrument: MajorInstrument;
   onSelect: (id: string) => void;
   /** Clock for News countdowns, ticked by the chart. */
   now: number;
+  /** Live trades on other pairs, listed under this pair's; picking one opens its chart. */
+  otherPairs?: OtherPairTrade[];
+  onOpenPair?: (instrument: MajorInstrument) => void;
 }) {
   const [open, setOpen] = useState(false);
   const { setSheet, setBackdrop, handlers, requestClose } = useDragToDismiss({
@@ -158,6 +189,18 @@ export function PairTradePicker({ trades, selectedId, instrument, onSelect, now 
                 </button>
               </li>
             </ul>
+            {otherPairs.length && onOpenPair ? (
+              <section className="nl-pt-other" aria-label="Active trades on other pairs">
+                <h3 className="nl-pt-other-title">Other pairs</h3>
+                <ul className="nl-pt-list nl-mtrade-pairs">
+                  {otherPairs.map((pair) => (
+                    <li key={pair.instrument}>
+                      <OtherPairButton pair={pair} onOpen={() => { onOpenPair(pair.instrument); requestClose(); }} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </section>
         </div>,
         document.body,

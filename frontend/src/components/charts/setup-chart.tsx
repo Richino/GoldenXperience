@@ -91,8 +91,8 @@ import type { Candle, CandleSeries, PaperChartTrade } from "@/types/forex";
  * focused trade into view before it stops chasing it.
  */
 const MAX_FOCUS_HISTORY_PAGES = 8;
-/** Corner radius of candle bodies, in CSS pixels (see rounded-candle-series). */
-const CANDLE_RADIUS = 2;
+/** Corner radius of candle bodies, in CSS pixels (see rounded-candle-series). 0 = square, standard candles. */
+const CANDLE_RADIUS = 0;
 
 function chartTimeToMs(time: Time): number {
   if (typeof time === "number") {

@@ -952,7 +952,7 @@ export async function getAccountSnapshot() {
   const { account } = await requestOanda<OandaAccountResponse & { account: {
     lastTransactionID: string;
     trades: OandaOpenTradesResponse["trades"];
-    orders: Array<{ id: string; price?: string }>;
+    orders: Array<{ id: string; price?: string; instrument?: string }>;
   } }>(`/v3/accounts/${encodeURIComponent(config.accountId)}`);
   const checkedAt = new Date().toISOString();
   const data: AccountSummary = {
@@ -964,10 +964,16 @@ export async function getAccountSnapshot() {
   if (![data.balance, data.nav, data.unrealizedPL, data.marginUsed, data.marginAvailable].every(Number.isFinite) || !Array.isArray(account.trades)) {
     throw new OandaRequestError("Incomplete broker account snapshot.");
   }
-  const pricing = account.trades.length
-    ? await getPricing([...new Set(account.trades.map(trade => trade.instrument))], { includeHomeConversions: true })
+  // Resting orders' pairs are priced too, so their TP / SL can show money in
+  // the account currency before they fill (a USD/CHF order needs CHF's rate).
+  const pricedInstruments = [...new Set([
+    ...account.trades.map(trade => trade.instrument),
+    ...(account.orders ?? []).flatMap(order => order.instrument ? [order.instrument] : []),
+  ])];
+  const pricing = pricedInstruments.length
+    ? await getPricing(pricedInstruments, { includeHomeConversions: true })
     : null;
-  if (pricing && pricing.status.state !== "connected") throw new OandaRequestError("Position pricing unavailable.");
+  if (account.trades.length && pricing && pricing.status.state !== "connected") throw new OandaRequestError("Position pricing unavailable.");
   const prices = new Map(pricing?.data.map(quote => [quote.instrument, quote]));
   const positions: OpenPosition[] = account.trades.map(trade => {
     const units = Number(trade.currentUnits);

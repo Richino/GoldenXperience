@@ -27,7 +27,7 @@ import {
 import { AnalyzeIcon } from "@/components/icons/analyze-icon";
 import { MarketDataNotice } from "@/components/signals/market-data-notice";
 import { useMarketObserver } from "@/components/analysis/market-observer-provider";
-import { NEW_PAIR_TRADE, PairTradePicker } from "@/components/charts/pair-trade-picker";
+import { NEW_PAIR_TRADE, OtherPairButton, PairTradePicker, type OtherPairTrade } from "@/components/charts/pair-trade-picker";
 import { ChartTypeSelect } from "@/components/charts/chart-type-select";
 import {
   ChartToolsSheet,
@@ -3657,6 +3657,24 @@ export function SignalWorkspace({
     }
     return [...pairs].sort(([a], [b]) => a.localeCompare(b));
   }, [allPendingEntries, instrument, tradingInstruments]);
+  // One line per other pair with a live trade, for the phone's trade sheet and
+  // the desktop trade picker: its lead trade (filled first) and how many more.
+  const otherPairSummaries = useMemo<OtherPairTrade[]>(() => otherTradePairs.map(([pair, activity]) => {
+    const trades = allPendingEntries
+      .filter((entry) => entry.instrument === pair && (entry.status === "PENDING" || entry.status === "TRIGGERING" || (entry.status === "TRIGGERED" && entry.paperTradeStatus === "open")))
+      .sort((a, b) => Number(b.status === "TRIGGERED") - Number(a.status === "TRIGGERED"));
+    const lead = trades[0];
+    const detail = lead
+      ? `${lead.direction === "long" ? "Long" : "Short"} ${lead.status === "TRIGGERED" ? "filled at" : "at"} ${formatChartPrice(lead.status === "TRIGGERED" ? lead.triggerPrice ?? lead.entryPrice : lead.entryPrice, pair as MajorInstrument)}`
+      : "Strategy trade";
+    return {
+      instrument: pair as MajorInstrument,
+      detail: `${detail}${trades.length > 1 ? ` · +${trades.length - 1} more` : ""}`,
+      direction: lead?.direction ?? null,
+      open: activity.open,
+      pending: activity.pending,
+    };
+  }), [allPendingEntries, otherTradePairs]);
 
   const cancelManualTrade = useCallback(async () => {
     if (!pendingManualEntry) return;
@@ -5401,37 +5419,14 @@ export function SignalWorkspace({
                   <section className="nl-mtrade-other" aria-label="Active trades on other pairs">
                     {chipDirection ? <h3>Other pairs</h3> : null}
                     <ul className="nl-pt-list nl-mtrade-pairs">
-                      {otherTradePairs.map(([pair, activity]) => {
-                        // This pair's own orders and filled trades, open ones first.
-                        const trades = allPendingEntries
-                          .filter((entry) => entry.instrument === pair && (entry.status === "PENDING" || entry.status === "TRIGGERING" || (entry.status === "TRIGGERED" && entry.paperTradeStatus === "open")))
-                          .sort((a, b) => Number(b.status === "TRIGGERED") - Number(a.status === "TRIGGERED"));
-                        const lead = trades[0];
-                        const detail = lead
-                          ? `${lead.direction === "long" ? "Long" : "Short"} ${lead.status === "TRIGGERED" ? "filled at" : "at"} ${formatChartPrice(lead.status === "TRIGGERED" ? lead.triggerPrice ?? lead.entryPrice : lead.entryPrice, pair as MajorInstrument)}`
-                          : "Strategy trade";
-                        return (
-                          <li key={pair}>
-                            <button type="button" className="nl-mtrade-pair pressable" onClick={() => {
-                              setTradeSheetOpen(false);
-                              selectSearchResult({ instrument: pair });
-                            }}>
-                              <PairAvatar instrument={pair as MajorInstrument} size={26} horizontal />
-                              <span className="nl-mtrade-pair-copy">
-                                <b>{pair.replace("_", "/")}</b>
-                                <span className={lead ? (lead.direction === "long" ? "is-long" : "is-short") : undefined}>
-                                  {detail}{trades.length > 1 ? ` · +${trades.length - 1} more` : ""}
-                                </span>
-                              </span>
-                              <span className="nl-mtrade-pair-status">
-                                {activity.open ? <span className="nl-ts-badge is-open"><i aria-hidden="true" />Open</span> : null}
-                                {activity.pending ? <span className="nl-ts-badge is-pending"><i aria-hidden="true" />Pending</span> : null}
-                              </span>
-                              <ChevronRight className="nl-mtrade-pair-go" aria-hidden="true" />
-                            </button>
-                          </li>
-                        );
-                      })}
+                      {otherPairSummaries.map((pair) => (
+                        <li key={pair.instrument}>
+                          <OtherPairButton pair={pair} onOpen={() => {
+                            setTradeSheetOpen(false);
+                            selectSearchResult({ instrument: pair.instrument });
+                          }} />
+                        </li>
+                      ))}
                     </ul>
                   </section>
                 ) : null}
@@ -5445,7 +5440,6 @@ export function SignalWorkspace({
                 <PairAvatar key={instrument} instrument={instrument} size={36} horizontal />
                 <SignalSearch
                   compact
-                  inlineSearch
                   pairLabel={activePair}
                   signals={signals}
                   activeInstrument={instrument}
@@ -5521,7 +5515,7 @@ export function SignalWorkspace({
                 <span className="nl-toolbar-rule" aria-hidden="true" />
                 <IndicatorSelect toolbar enabled={enabledIndicators} onChange={setEnabledIndicators} />
                 {replayActive ? null : (
-                  <PairTradePicker trades={pairTrades} selectedId={settingUpNewTrade ? NEW_PAIR_TRADE : selectedPairTrade?.id ?? null} instrument={instrument} onSelect={setPickedPairTrade} now={pendingEntryClock} />
+                  <PairTradePicker trades={pairTrades} selectedId={settingUpNewTrade ? NEW_PAIR_TRADE : selectedPairTrade?.id ?? null} instrument={instrument} onSelect={setPickedPairTrade} now={pendingEntryClock} otherPairs={otherPairSummaries} onOpenPair={(pair) => selectSearchResult({ instrument: pair })} />
                 )}
                 <div className="nl-toolbar-end">
                   {replayActive ? (

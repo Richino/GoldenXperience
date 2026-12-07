@@ -5423,9 +5423,14 @@ html:is(.dark, :not(.dark)) body .nl-tr-bell {
     font-size: 11px;
     font-weight: 500;
   }
-  .nl-chart-quote .nl-chart-spread.is-cheap { color: var(--accent); }
-  .nl-chart-quote .nl-chart-spread.is-pricey { color: var(--pending); }
-  .nl-chart-quote .nl-chart-spread.is-expensive { color: var(--danger); }
+  /* Tinted by cost like the change and trend chips beside it: the pill, its
+     edge and the pips all in one tone, the label a lighter shade of it. */
+  .nl-chart-quote .nl-chart-spread.is-cheap { --chip-tone: var(--accent); color: var(--accent); }
+  .nl-chart-quote .nl-chart-spread.is-pricey { --chip-tone: var(--pending); color: var(--pending); }
+  .nl-chart-quote .nl-chart-spread.is-expensive { --chip-tone: var(--danger); color: var(--danger); }
+  .nl-chart-quote .nl-chart-spread:is(.is-cheap, .is-pricey, .is-expensive) small {
+    color: color-mix(in srgb, var(--chip-tone) 68%, var(--muted));
+  }
 
   .nl-chart-facts {
     display: flex;
@@ -8211,14 +8216,17 @@ html:is(.dark, :not(.dark)) body .nl-chart-head .signals-analyze-desktop.nl-trad
   height: 17px;
   flex: none;
 }
+/* Close trade: a white card like the bell beside it, red text and icon; it
+   only takes a soft red wash on hover. */
 html:is(.dark, :not(.dark)) body .nl-chart-head .signals-analyze-desktop.nl-trade-action.is-close {
-  border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--border));
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: var(--danger);
+  box-shadow: 0 1px 2px rgba(20, 22, 18, 0.05);
 }
 html:is(.dark, :not(.dark)) body .nl-chart-head .signals-analyze-desktop.nl-trade-action.is-close:hover:not(:disabled) {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--danger-soft);
   color: var(--danger);
 }
 html:is(.dark, :not(.dark)) body .nl-chart-head .signals-analyze-desktop.nl-trade-action.is-cancel {
@@ -8529,6 +8537,16 @@ html:is(.dark, :not(.dark)) body .nl-pt-sheet > header.nl-an-top {
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+/* Live trades on other pairs, under this pair's list; each opens its chart. */
+.nl-pt-other { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
+.nl-pt-other-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .nl-pt-list {
   display: grid;
@@ -12088,6 +12106,77 @@ html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news
 html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews > :is(.nl-cside-empty, .nl-cside-note) { margin: 14px 16px; }
 html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cside-card.nl-cnews { min-height: 0; }
 
+/* Trade health + Upcoming news, polished: the three stats as one white strip
+   split by hairlines with the P/L leading, the no-stop warning as a chip, and
+   news rows with soft impact pills and the next release washed in lime. */
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid > div {
+  gap: 3px;
+  padding: 11px 12px;
+  border-radius: 0;
+  background: transparent;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid > div + div { border-left: 1px solid var(--border); }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid span {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid > div:first-child b { font-size: 18px; letter-spacing: -0.01em; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-grid b.is-caution { color: var(--pending); }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-foot {
+  align-items: center;
+  font-size: 12px;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-foot .is-down {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cpos-foot .is-up { color: var(--accent); font-weight: 600; }
+
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-row + .nl-news-row { box-shadow: inset 0 1px 0 var(--border); }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-row.is-next,
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-row.is-next + .nl-news-row { box-shadow: none; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-row.is-next {
+  background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent-bright);
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-row.is-next .nl-news-copy span { font-weight: 600; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-when { width: 8ch; gap: 1px; white-space: nowrap; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-when span {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-when b { font-size: 13px; font-weight: 600; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-copy span { font-size: 11px; }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-impact {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-impact.is-high { background: var(--danger-soft); color: var(--danger); }
+html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-impact.is-medium { background: var(--pending-soft); color: var(--pending); }
+
 /* ============================================================ LEVEL PILLS · REFINED
    Every level on the chart (entry, stop, target, exit, orders, S/R) as the
    canvas order pill: a dark rounded pill edged in the level's colour, its
@@ -12299,10 +12388,15 @@ html:not(.dark) body .signals-view .signals-chart-mobile .relative > .nl-mtrade-
   border-radius: 10px;
   background: transparent;
 }
+/* The trade on the chart: a light wash of the app's lime (the nav's active
+   green) with a crisp green outline, instead of olive over grey. */
 .nl-mtrade-current .nl-pt-row.is-selected {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
+  border-color: var(--accent-bright);
+  background: color-mix(in srgb, var(--accent-fill) 26%, var(--surface));
+  box-shadow: 0 0 0 1px var(--accent-bright);
 }
+.nl-mtrade-current .nl-pt-row.is-selected .nl-pt-check { color: var(--accent); }
+.nl-mtrade-current .nl-pt-row.is-selected .nl-pt-status.is-open { background: var(--surface); }
 .nl-mtrade-current .nl-pt-side { width: 3px; }
 .nl-mtrade-current .nl-pt-main { gap: 7px; }
 .nl-mtrade-prices {
@@ -12333,14 +12427,14 @@ html:not(.dark) body .signals-view .signals-chart-mobile .relative > .nl-mtrade-
 /* Trades on other pairs: one card each with flags, pair, the trade in a
    line, its status and a chevron to jump to that chart. */
 .nl-mtrade-sheet-actions:empty + .nl-mtrade-other { margin-top: 2px; }
-.nl-mtrade-sheet .nl-mtrade-pairs {
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pairs {
   display: grid;
   gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.nl-mtrade-sheet .nl-mtrade-pair {
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto 16px;
   align-items: center;
@@ -12354,22 +12448,22 @@ html:not(.dark) body .signals-view .signals-chart-mobile .relative > .nl-mtrade-
   color: var(--foreground);
   text-align: left;
 }
-.nl-mtrade-sheet .nl-mtrade-pair:hover { border-color: var(--border-strong); }
-.nl-mtrade-sheet .nl-mtrade-pair-copy { display: grid; gap: 3px; min-width: 0; }
-.nl-mtrade-sheet .nl-mtrade-pair-copy b { font-size: 15px; font-weight: 650; }
-.nl-mtrade-sheet .nl-mtrade-pair-copy span {
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair:hover { border-color: var(--border-strong); }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy { display: grid; gap: 3px; min-width: 0; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy b { font-size: 15px; font-weight: 650; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy span {
   overflow: hidden;
   color: var(--muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nl-mtrade-sheet .nl-mtrade-pair-copy span.is-short::first-letter,
-.nl-mtrade-sheet .nl-mtrade-pair-copy span.is-long::first-letter { font-weight: 650; }
-.nl-mtrade-sheet .nl-mtrade-pair-copy span.is-short { color: color-mix(in srgb, var(--danger) 70%, var(--muted)); }
-.nl-mtrade-sheet .nl-mtrade-pair-copy span.is-long { color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
-.nl-mtrade-sheet .nl-mtrade-pair-status { display: flex; gap: 6px; }
-.nl-mtrade-sheet .nl-mtrade-pair-go { width: 16px; height: 16px; color: var(--muted); }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy span.is-short::first-letter,
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy span.is-long::first-letter { font-weight: 650; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy span.is-short { color: color-mix(in srgb, var(--danger) 70%, var(--muted)); }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-copy span.is-long { color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-status { display: flex; gap: 6px; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-mtrade-pair-go { width: 16px; height: 16px; color: var(--muted); }
 .nl-mtrade-sheet-actions {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -12391,7 +12485,7 @@ html:not(.dark) body .signals-view .signals-chart-mobile .relative > .nl-mtrade-
   justify-content: space-between;
   gap: 10px;
 }
-.nl-mtrade-sheet .nl-ts-badge {
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -12401,17 +12495,17 @@ html:not(.dark) body .signals-view .signals-chart-mobile .relative > .nl-mtrade-
   font-size: 12px;
   font-weight: 650;
 }
-.nl-mtrade-sheet .nl-ts-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.nl-mtrade-sheet .nl-ts-badge.is-pending { background: color-mix(in srgb, #f5a524 14%, transparent); color: #f5a524; }
-.nl-mtrade-sheet .nl-ts-badge.is-open { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge.is-pending { background: color-mix(in srgb, #f5a524 14%, transparent); color: #f5a524; }
+:is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge.is-open { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 /* Light theme: bright amber text washes out on white. Deep amber label on a
    pale amber pill (matches Cancel order); the dot keeps the bright amber. */
-html:not(.dark) .nl-mtrade-sheet .nl-ts-badge.is-pending,
+html:not(.dark) :is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge.is-pending,
 html:not(.dark) .nl-mtrade-chip-status.is-pending {
   background: color-mix(in srgb, #f59e0b 14%, #fff);
   color: #9a4b06;
 }
-html:not(.dark) .nl-mtrade-sheet .nl-ts-badge.is-pending i { background: #f59e0b; }
+html:not(.dark) :is(.nl-mtrade-sheet, .nl-pt-sheet) .nl-ts-badge.is-pending i { background: #f59e0b; }
 .nl-mtrade-sheet .nl-ts-meta { color: var(--muted); font-size: 12px; }
 .nl-mtrade-sheet .nl-ts-meta .is-short { color: var(--danger); font-weight: 650; }
 .nl-mtrade-sheet .nl-ts-meta .is-long { color: var(--accent); font-weight: 650; }

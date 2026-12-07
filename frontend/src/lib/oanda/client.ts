@@ -70,6 +70,8 @@ interface OandaTransactionsResponse {
     commission?: string;
     guaranteedExecutionFee?: string;
     halfSpreadCost?: string;
+    /** Why an ORDER_CANCEL happened, e.g. INSUFFICIENT_MARGIN or CLIENT_REQUEST. */
+    reason?: string;
   }>;
 }
 
@@ -706,6 +708,8 @@ export interface PracticeOrderState {
   tradeId: string | null;
   /** Price the order filled at, when known. */
   fillPrice: number | null;
+  /** OANDA's reason for a CANCELLED order (e.g. INSUFFICIENT_MARGIN), when known. */
+  cancelReason?: string | null;
 }
 
 /**
@@ -730,7 +734,7 @@ export function practiceOrderStateFromTransactions(
       };
     }
     if (transaction.type === "ORDER_CANCEL") {
-      return { state: "CANCELLED", tradeId: null, fillPrice: null };
+      return { state: "CANCELLED", tradeId: null, fillPrice: null, cancelReason: transaction.reason ?? null };
     }
   }
   return null;
@@ -751,13 +755,10 @@ async function getPracticeOrderStateFromTransactions(config: OandaConfig, orderI
 export async function getPracticeOrderState(orderId: string): Promise<PracticeOrderState | null> {
   const config = getConfig();
   if (!config || !orderId) return null;
-  let response: {
-    order?: { state?: string; tradeOpenedID?: string; fillingTransactionID?: string; price?: string };
-  };
+  type OrderBody = { state?: string; tradeOpenedID?: string; fillingTransactionID?: string; cancellingTransactionID?: string; price?: string };
+  let response: { order?: OrderBody };
   try {
-    response = await requestOanda<{
-      order?: { state?: string; tradeOpenedID?: string; fillingTransactionID?: string; price?: string };
-    }>(`/v3/accounts/${encodeURIComponent(config.accountId)}/orders/${encodeURIComponent(orderId)}`);
+    response = await requestOanda<{ order?: OrderBody }>(`/v3/accounts/${encodeURIComponent(config.accountId)}/orders/${encodeURIComponent(orderId)}`);
   } catch (error) {
     // A terminal order may no longer be available from /orders/:id. Its ledger
     // event is authoritative and is the only safe source for deciding whether
@@ -770,11 +771,33 @@ export async function getPracticeOrderState(orderId: string): Promise<PracticeOr
   const order = response.order;
   if (!order?.state) return null;
   const fillPrice = order.price !== undefined && Number.isFinite(Number(order.price)) ? Number(order.price) : null;
+  // A cancelled order names the transaction that cancelled it; that carries
+  // OANDA's reason. Best effort: the state stands even if the lookup fails.
+  let cancelReason: string | null = null;
+  if (order.state === "CANCELLED" && order.cancellingTransactionID) {
+    cancelReason = await requestOanda<{ transaction?: { reason?: string } }>(
+      `/v3/accounts/${encodeURIComponent(config.accountId)}/transactions/${encodeURIComponent(order.cancellingTransactionID)}`,
+    ).then((result) => result.transaction?.reason ?? null, () => null);
+  }
   return {
     state: order.state,
     tradeId: order.tradeOpenedID ?? null,
     fillPrice,
+    cancelReason,
   };
+}
+
+/** Per-instrument margin rates (0.02 = 50:1) for the account. Empty if the lookup fails. */
+export async function getInstrumentMarginRates(instruments: string[]): Promise<Record<string, number>> {
+  const config = getConfig();
+  if (!config || !instruments.length) return {};
+  const response = await requestOanda<{ instruments?: Array<{ name: string; marginRate?: string }> }>(
+    `/v3/accounts/${encodeURIComponent(config.accountId)}/instruments?instruments=${instruments.map(encodeURIComponent).join(",")}`,
+  ).catch(() => null);
+  return Object.fromEntries((response?.instruments ?? []).flatMap((item) => {
+    const rate = Number(item.marginRate);
+    return Number.isFinite(rate) && rate > 0 ? [[item.name, rate]] : [];
+  }));
 }
 
 /**

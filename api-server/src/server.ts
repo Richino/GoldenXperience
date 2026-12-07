@@ -86,6 +86,7 @@ import {
   updateActiveManualTradeLevels,
   updatePendingEntryLevels,
   manualPositionSize,
+  estimateOrderMargin,
   calculateManualTradeRisk,
   parseSizeChoice,
   createPendingManualEntry,
@@ -720,6 +721,12 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
       if (!tick) return json(request, response, { error: "A fresh market quote is not available yet." }, 409);
       try {
         const entry = await createPendingManualEntry(user.id, { ...payload, instrument }, tick);
+        // OANDA turned the order down: the row stays FAILED for the record, but
+        // the ticket must hear it as an error, not "created", or the trade just
+        // never appears.
+        if (entry.status === "FAILED") {
+          return json(request, response, { error: entry.failureReason ?? "OANDA rejected the order.", entry }, 422);
+        }
         await queueNotification({
           userId: user.id,
           kind: "trade_update",
@@ -817,7 +824,9 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
         const choice = parseSizeChoice(lots !== null ? { mode: "lots", lots } : percent !== null ? { mode: "percent", percent } : null);
         const stop = noStop ? (await calculateManualTradeRisk(instrument, direction, entry)).stop : typedStop;
         const sized = await manualPositionSize(user.id, instrument, entry, stop, choice);
-        return json(request, response, { ...sized, sizingStop: stop, sizingPips: Math.abs(entry - stop) / pipSizeFor(instrument), sizingFromRange: noStop });
+        // Best effort: a margin lookup that fails just leaves the warning off.
+        const margin = await estimateOrderMargin(instrument, sized.units, entry).catch(() => null);
+        return json(request, response, { ...sized, ...(margin ?? {}), sizingStop: stop, sizingPips: Math.abs(entry - stop) / pipSizeFor(instrument), sizingFromRange: noStop });
       } catch (error) {
         return json(request, response, { error: error instanceof Error ? error.message : "Could not size the trade." }, 409);
       }

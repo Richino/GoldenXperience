@@ -1,5 +1,5 @@
 import { oandaAccountIdentity } from "../../frontend/src/lib/oanda/client.js";
-import { getPricing, getCandles, getAccountSummary, submitPracticeEntryOrder, replacePracticeEntryOrder, cancelPracticeOrder, closePracticeTrade, getPracticeOrderState, getPracticeTradeState, setPracticeTradeLevels } from "../../frontend/src/lib/oanda/client.js";
+import { getPricing, getCandles, getAccountSummary, getInstrumentMarginRates, submitPracticeEntryOrder, replacePracticeEntryOrder, cancelPracticeOrder, closePracticeTrade, getPracticeOrderState, getPracticeTradeState, setPracticeTradeLevels } from "../../frontend/src/lib/oanda/client.js";
 import { currenciesOf, isKnownInstrument, precisionFor } from "../../frontend/src/lib/instruments/catalog.js";
 import { calculateAtrValues } from "../../frontend/src/lib/strategy/indicators.js";
 import { calculatePositionSize, DEFAULT_RISK_POLICY, usdPerUnitOfCurrency } from "../../frontend/src/lib/risk/engine.js";
@@ -62,6 +62,34 @@ async function notifyManualEntry(input: {
 }
 
 /**
+ * OANDA's reject / cancel code as a sentence a trader can act on. `units` adds
+ * the size to the margin message when it is known. Unknown codes keep the code.
+ */
+export function brokerReasonText(code: string | null | undefined, units?: number | null) {
+  const size = units ? ` for ${(units / 100_000).toFixed(2)} lots` : "";
+  switch (code) {
+    case "INSUFFICIENT_MARGIN":
+      return `Not enough free margin${size}. Lower the size, add a stop (it shrinks the size), or close a trade.`;
+    case "FIFO_VIOLATION_SAFEGUARD_VIOLATION":
+      return "OANDA's FIFO rule blocked it: a new trade on a pair you already hold can't close before your older trade on that pair.";
+    case "CLIENT_REQUEST":
+      return "Cancelled from the app.";
+    case "TIME_IN_FORCE_EXPIRED":
+      return "The order expired before it filled.";
+    case "MARKET_HALTED":
+      return "The market was halted.";
+    case "STOP_LOSS_ON_FILL_LOSS":
+    case "TAKE_PROFIT_ON_FILL_LOSS":
+      return "The stop or target was already on the wrong side of the price when the order filled.";
+    case "BOUNDS_VIOLATION":
+    case "PRICE_BOUND_VIOLATION":
+      return "The price moved past the order's allowed range before it filled.";
+    default:
+      return code ? `OANDA reason: ${code}.` : "OANDA gave no reason.";
+  }
+}
+
+/**
  * Place a manual pending entry as a real OANDA entry order, sized by risk % of
  * the account. Returns the resting broker order id, or throws with a reason.
  * With no stop/target the order carries neither; `sizingStop` (a 1×H1-ATR
@@ -103,7 +131,7 @@ async function submitManualEntryToOanda(params: {
     clientRequestId: params.clientRequestId,
     gtdTime: params.gtdTime,
   }));
-  if (result.cancelReason) throw new Error(`OANDA rejected the entry order (${result.cancelReason}).`);
+  if (result.cancelReason) throw new Error(`OANDA rejected the order. ${brokerReasonText(result.cancelReason, units)}`);
   if (!result.orderId) throw new Error("OANDA accepted the request without an order identifier.");
   return { orderId: result.orderId, units, riskPercent };
 }
@@ -134,6 +162,20 @@ export async function quoteToUsdRate(instrument: MajorInstrument) {
   if (!prices || prices.status.state !== "connected") return undefined;
   const mid = (name: string) => prices.data.find((price) => price.instrument === name)?.mid ?? null;
   return usdPerUnitOfCurrency(quote, mid) ?? undefined;
+}
+
+/**
+ * Roughly what an order of `units` needs in margin (USD) against the free
+ * margin OANDA reports now. OANDA checks at fill time, so this is a warning,
+ * not a block. Null when the pair's margin rate or conversion is unknown.
+ */
+export async function estimateOrderMargin(instrument: MajorInstrument, units: number, entryPrice: number) {
+  const [rates, rate, summary] = await Promise.all([getInstrumentMarginRates([instrument]), quoteToUsdRate(instrument), getAccountSummary()]);
+  const marginRate = rates[instrument];
+  const available = Number(summary.data?.marginAvailable);
+  if (!marginRate || rate === undefined || !Number.isFinite(available) || summary.status.state !== "connected") return null;
+  const required = units * entryPrice * rate * marginRate;
+  return { marginRequired: Math.round(required), marginAvailable: Math.round(available), marginShort: required > available };
 }
 
 /**
@@ -248,7 +290,7 @@ async function replaceRestingBrokerOrder(row: EntryRow, next: {
     console.error(`[pending-entry] ${row.id} broker order replace failed`, error);
     throw new Error("OANDA did not accept the change. The order may have just filled — refresh and try again.");
   }
-  if (result.cancelReason) throw new Error(`OANDA rejected the changed order (${result.cancelReason}).`);
+  if (result.cancelReason) throw new Error(`OANDA rejected the changed order. ${brokerReasonText(result.cancelReason, units)}`);
   if (!result.orderId) throw new Error("OANDA accepted the change without an order identifier.");
   return { brokerOrderId: result.orderId, units, sizingStop, noLevels: next.stop === null && next.target === null, ...(sizeChoice ? { sizeChoice } : {}) };
 }
@@ -636,7 +678,7 @@ export async function activateDuePendingManualEntries() {
           WHERE id=$1 AND status='PENDING'`,
         [row.id, reason],
       );
-      await notifyManualEntry({ userId: row.user_id, entryId: row.id, instrument: row.instrument, event: "failed" }).catch(() => undefined);
+      await notifyManualEntry({ userId: row.user_id, entryId: row.id, instrument: row.instrument, event: "failed", message: reason }).catch(() => undefined);
     }
   }
   return { submitted };
@@ -1524,11 +1566,18 @@ export async function reconcileManualOandaOrders() {
         await openFilledManualTrade(entry, state.tradeId, state.fillPrice);
         filled += 1;
       } else if (state.state === "CANCELLED") {
+        // OANDA cancelled it, not the app (an app cancel already left PENDING):
+        // keep why, so the entry and its notification can say so.
+        const units = Number(entry.metadata?.units);
+        const reason = state.cancelReason ? `OANDA cancelled the order. ${brokerReasonText(state.cancelReason, Number.isFinite(units) ? units : null)}` : null;
         const cancelledEntry = await query<{ id: string }>(
           // Only if this is still the entry's order: an edit replaces the order
           // (cancelling the old id) and stores the new id under the same row lock.
-          "UPDATE pending_manual_entries SET status='CANCELLED',cancelled_at=now(),updated_at=now() WHERE id=$1 AND status='PENDING' AND metadata->>'brokerOrderId'=$2 RETURNING id",
-          [entry.id, orderId],
+          `UPDATE pending_manual_entries SET status='CANCELLED',cancelled_at=now(),updated_at=now(),
+                  failure_reason=COALESCE($3, failure_reason),
+                  metadata = metadata || jsonb_build_object('brokerCancelReason', $4::text)
+            WHERE id=$1 AND status='PENDING' AND metadata->>'brokerOrderId'=$2 RETURNING id`,
+          [entry.id, orderId, reason, state.cancelReason ?? null],
         );
         if (cancelledEntry.rows[0]) {
           cancelled += 1;
@@ -1537,6 +1586,7 @@ export async function reconcileManualOandaOrders() {
             entryId: entry.id,
             instrument: entry.instrument,
             event: "cancelled",
+            ...(reason ? { message: reason } : {}),
           });
         }
       }

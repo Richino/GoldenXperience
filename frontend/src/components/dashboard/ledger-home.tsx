@@ -282,6 +282,12 @@ function LedgerHero({
   const dayTone = historyAvailable ? tone(dayPL) : "is-flat";
   const [dollars, cents] = splitMoney(account.nav, account.currency);
   const percentLabel = historyAvailable ? `${changePercent >= 0 ? "+" : "−"}${Math.abs(changePercent).toFixed(2)}%` : "—";
+  // Free margin is what a new trade can use; OANDA cancels an order that needs
+  // more when it fills. The bar is the share of margin already in use.
+  const marginKnown = Number.isFinite(account.marginAvailable) && Number.isFinite(account.marginUsed);
+  const marginTotal = marginKnown ? account.marginAvailable + account.marginUsed : 0;
+  const marginUsedPercent = marginTotal > 0 ? Math.max(0, Math.min(100, (account.marginUsed / marginTotal) * 100)) : 0;
+  const marginTone = marginUsedPercent >= 80 ? " is-high" : marginUsedPercent >= 50 ? " is-mid" : "";
 
   return (
     <section className="nl-hero" aria-label="Account overview" data-financial-snapshot-at={financialUpdatedAt ?? undefined}>
@@ -373,6 +379,26 @@ function LedgerHero({
             </div>
           );
         })}
+        {marginKnown ? (
+          <div className={`nl-stat-quota nl-stat-margin${marginTone}`}>
+            <dt>
+              Free margin
+              <span className="nl-quota-status">{Math.round(marginUsedPercent)}% used</span>
+            </dt>
+            <dd className="metric-number">{money(account.marginAvailable, account.currency)}</dd>
+            <span
+              className="nl-quota-bar"
+              role="progressbar"
+              aria-label="Margin in use"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(marginUsedPercent)}
+            >
+              <span style={{ width: `${marginUsedPercent}%` }} />
+            </span>
+            <span className="nl-quota-note">{money(account.marginUsed, account.currency)} held by open trades · what a new trade can use</span>
+          </div>
+        ) : null}
       </dl>
     </section>
   );

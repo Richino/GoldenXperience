@@ -937,6 +937,20 @@ html:is(.dark, :not(.dark)) body .nl-chart-card .recharts-cartesian-axis-tick-va
   .nl-quota-bar > span { transition: none; }
 }
 
+/* Free margin: a full-width last row (the grid is two columns). The bar is
+   margin in use: green while there's room, amber past half, red past 80%. */
+.nl-stats > .nl-stat-margin {
+  grid-column: 1 / -1;
+  border-left: 0;
+  border-top: 1px solid var(--border);
+}
+.nl-stat-margin .nl-quota-bar > span { background: var(--accent); }
+.nl-stat-margin.is-mid .nl-quota-bar > span { background: var(--pending); }
+.nl-stat-margin.is-mid .nl-quota-status { background: var(--pending-soft); color: var(--pending); }
+.nl-stat-margin.is-high .nl-quota-bar > span { background: var(--danger); }
+.nl-stat-margin.is-high .nl-quota-status { background: var(--danger-soft); color: var(--danger); }
+.nl-stat-margin.is-high dd { color: var(--danger); }
+
 .nl-stats dt {
   color: var(--muted);
   font-size: 13px;
@@ -6510,6 +6524,8 @@ html:is(.dark, :not(.dark)) body .signals-view .workspace-tab-btn.workspace-tab-
   margin: 0;
   letter-spacing: 0;
 }
+/* A size the free margin can't carry (the ticket's Margin row). */
+.nl-an-rows dd.is-down { color: var(--danger); }
 
 .nl-an-notes {
   display: flex;

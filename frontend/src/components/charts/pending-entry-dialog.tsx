@@ -191,7 +191,7 @@ export function PendingEntryDialog({
   // What this order would be sized to, from the server's own sizing (your
   // Settings risk %, live conversion rate, no lot cap), so the preview and the
   // OANDA order always match. Asked after typing settles.
-  const [positionSize, setPositionSize] = useState<{ key: string; lots: number; riskAmount: number; riskPercent: number; balance: number; sizingPips: number | null } | null>(null);
+  const [positionSize, setPositionSize] = useState<{ key: string; lots: number; riskAmount: number; riskPercent: number; balance: number; sizingPips: number | null; margin: { required: number; available: number; short: boolean } | null } | null>(null);
   // How much to trade, set here per order: fixed lots, or % of the account to
   // risk at the stop. An edited entry starts from its saved choice; a new one
   // from the last choice used on this device.
@@ -222,9 +222,12 @@ export function PendingEntryDialog({
       const [, entry, stopPart, choice] = sizeKey.split("|");
       fetch(apiUrl(`/api/pending-entries/size?instrument=${instrument}&entry=${entry}&${stopPart}&${choice}`), { credentials: "include", cache: "no-store" })
         .then((response) => (response.ok ? response.json() : null))
-        .then((payload: { lots?: number; riskAmount?: number; riskPercent?: number; balance?: number; sizingPips?: number } | null) => {
+        .then((payload: { lots?: number; riskAmount?: number; riskPercent?: number; balance?: number; sizingPips?: number; marginRequired?: number; marginAvailable?: number; marginShort?: boolean } | null) => {
           if (cancelled || !payload || typeof payload.lots !== "number") return;
-          setPositionSize({ key: sizeKey, lots: payload.lots, riskAmount: payload.riskAmount ?? 0, riskPercent: payload.riskPercent ?? 0, balance: payload.balance ?? 0, sizingPips: typeof payload.sizingPips === "number" ? payload.sizingPips : null });
+          const margin = typeof payload.marginRequired === "number" && typeof payload.marginAvailable === "number"
+            ? { required: payload.marginRequired, available: payload.marginAvailable, short: payload.marginShort === true }
+            : null;
+          setPositionSize({ key: sizeKey, lots: payload.lots, riskAmount: payload.riskAmount ?? 0, riskPercent: payload.riskPercent ?? 0, balance: payload.balance ?? 0, sizingPips: typeof payload.sizingPips === "number" ? payload.sizingPips : null, margin });
         })
         .catch(() => undefined);
     }, 350);
@@ -806,10 +809,25 @@ export function PendingEntryDialog({
                         : sizeKey ? "Sizing…" : "—"}
                 </dd>
               </div>
+              {currentSize?.margin ? (
+                <div>
+                  <dt>Margin</dt>
+                  <dd className={`metric-number${currentSize.margin.short ? " is-down" : ""}`}>
+                    needs ~${currentSize.margin.required.toLocaleString()} · ${currentSize.margin.available.toLocaleString()} free
+                  </dd>
+                </div>
+              ) : null}
               {planRatio !== null ? <div><dt>Risk : reward</dt><dd className="metric-number">1 : {Number(planRatio.toFixed(1))}</dd></div> : null}
 
               {automaticLifetime ? <div><dt>Expires</dt><dd>{automaticLifetimeHours}h after it starts watching</dd></div> : null}
             </dl>
+
+            {/* OANDA cancels an order that can't be margined when it fills, so say so before it is sent. */}
+            {currentSize?.margin?.short ? (
+              <p className="nl-pe-error" role="status">
+                Not enough free margin: this size needs about ${currentSize.margin.required.toLocaleString()} and only ${currentSize.margin.available.toLocaleString()} is free. OANDA will reject or cancel it. Lower the size{parsedStop === null ? ", add a stop," : ""} or close a trade.
+              </p>
+            ) : null}
 
             {error ? <p className="nl-pe-error" role="alert">{error}</p> : null}
           </div>

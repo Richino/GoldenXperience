@@ -46,7 +46,9 @@
     "eurjpy-pine-parity:test": "tsx scripts/test-eurjpy-pine-parity.ts",
     "usdchf-pine-parity:test": "tsx scripts/test-usdchf-pine-parity.ts",
     "usdcad-pine-parity:test": "tsx scripts/test-usdcad-pine-parity.ts",
-    "nzdusd-consensus-pine-parity:test": "tsx scripts/test-nzdusd-consensus-pine-parity.ts"
+    "nzdusd-consensus-pine-parity:test": "tsx scripts/test-nzdusd-consensus-pine-parity.ts",
+    "market-control:test": "tsx scripts/test-market-control.ts",
+    "market-control:backtest": "tsx scripts/market-control/backtest.mts"
   },
   "dependencies": {
     "@radix-ui/react-toast": "^1.2.23",

@@ -49,6 +49,7 @@ import { newsZoneOverlay, newsStateOf, type NewsDraft } from "@/lib/news/news-zo
 import { TrendLabel, usePairTrendList } from "@/components/charts/trend-label";
 import { weeklySwingStatus } from "@/lib/swing-trend-status";
 import { SwingIntelligenceCard } from "@/components/analysis/swing-intelligence-card";
+import { MarketControlCard } from "@/components/analysis/market-control-card";
 import type { SwingZone } from "@/lib/swing-intelligence";
 import { ChartHealthCard, ChartLevelBar, ChartNewsCard, ChartPendingLevelsCard, ChartOhlcReadout, ChartStatusLine, type ChartHealthLevels, type ChartPositionCardSignal } from "@/components/charts/chart-ledger-parts";
 import {
@@ -5222,6 +5223,14 @@ export function SignalWorkspace({
                 {spreadPips !== null && Number.isFinite(spreadPips) ? `${spreadPips.toFixed(1)}p` : "—"}
               </span>
             </div>
+            {/* Phones have no side column: Market Control is one tappable line. */}
+            {!replayActive ? <MarketControlCard
+              key={instrument}
+              variant="strip"
+              instrument={instrument}
+              bid={quote?.instrument === instrument ? quote.bid : null}
+              ask={quote?.instrument === instrument ? quote.ask : null}
+            /> : null}
             {/* Timeframes and everyday tools stay visible; More opens a sheet. */}
             <div className="gx-mobile-chart-controls">
               <div className="gx-mobile-timeframes">
@@ -5710,6 +5719,12 @@ export function SignalWorkspace({
                   title={replayActive ? "Return to the live chart and open a new trade ticket" : "Open trade ticket"}
                   onClick={openNewTradeTicket}><Plus aria-hidden="true" />New trade</button>}
               />
+              {!replayActive ? <MarketControlCard
+                key={instrument}
+                instrument={instrument}
+                bid={quote?.instrument === instrument ? quote.bid : null}
+                ask={quote?.instrument === instrument ? quote.ask : null}
+              /> : null}
               <ChartNewsCard
                 instrument={instrument}
                 position={healthSignal ? { instrument, direction: healthSignal.direction, openedAt: healthSignal.openedAt ?? undefined } : null}

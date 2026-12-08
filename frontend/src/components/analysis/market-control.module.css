@@ -1,0 +1,81 @@
+/* Keeps its natural height in the chart side column; Upcoming news takes the rest. */
+.card.card { display: flex; flex: 0 0 auto; flex-direction: column; gap: 10px; }
+.up { color: var(--chart-up); }
+.down { color: var(--chart-down); }
+.flat { color: var(--muted); }
+
+.control { display: grid; gap: 6px; }
+.controlLabels { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.bar { position: relative; height: 8px; border-radius: 999px; background: var(--chart-down); overflow: hidden; }
+.barBuy { position: absolute; inset: 0 auto 0 0; background: var(--chart-up); border-radius: 999px 0 0 999px; transition: width 300ms ease; }
+.barMid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: var(--surface); }
+
+.headline { margin: 0; font-size: 13px; color: var(--muted-strong); }
+.headline b { color: var(--foreground); font-weight: 600; }
+
+.facts { margin: 0; display: grid; gap: 0; }
+.facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.facts > div:last-child { border-bottom: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; text-align: right; color: var(--foreground); }
+
+.caveat, .note { margin: 0; font-size: 11px; line-height: 1.55; color: var(--muted); }
+.more { align-self: flex-start; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: transparent; color: var(--foreground); font: inherit; font-size: 12px; cursor: pointer; }
+.more:hover { background: var(--interactive-hover); }
+.more:focus-visible, .toggle button:focus-visible, .tfRow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.sheet.sheet.sheet { height: min(90dvh, 60rem); max-height: min(90dvh, 60rem); }
+@media (min-width: 1024px) {
+  .sheet.sheet { display: flex; width: min(880px, calc(100vw - 48px)); margin: auto; top: 0; bottom: 0; border-radius: 20px; }
+  :global(.mobile-sheet-backdrop):has(+ .sheet) { display: block; }
+}
+.details { display: grid; gap: 12px; font-size: 13px; line-height: 1.55; color: var(--foreground); padding-bottom: 24px; min-width: 0; }
+.details h3 { margin: 10px 0 0; font-size: 13px; font-weight: 600; }
+.details ul { margin: 0; padding-left: 18px; }
+.details li { margin: 4px 0; }
+
+.toggle { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.toggle button { min-height: 36px; padding: 6px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted-strong); font: inherit; font-size: 12px; cursor: pointer; }
+.toggle button[aria-selected="true"] { background: var(--surface); color: var(--foreground); box-shadow: 0 0 0 1px var(--border-strong); }
+.toggle button:disabled { opacity: .5; cursor: default; }
+
+.history { margin: 0; display: grid; gap: 6px; }
+.history svg { width: 100%; height: 140px; display: block; border: 1px solid var(--border); border-radius: 12px; background: var(--chart-background); }
+.history figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--muted); }
+.neutralBand { fill: var(--surface-muted); opacity: .8; }
+.midLine { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+.area { fill: var(--accent-soft); }
+.line { fill: none; stroke: var(--accent); stroke-width: 2; }
+
+.tfTable { display: grid; border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+.tfHead, .tfRow { display: grid; grid-template-columns: 44px 56px 64px repeat(5, minmax(64px, 1fr)); gap: 4px; align-items: center; padding: 8px 10px; min-width: 560px; }
+.tfHead { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--border); }
+.tfHead > :nth-child(3), .tfRow > :nth-child(3) { font-weight: 600; }
+.tfGroup + .tfGroup { border-top: 1px solid var(--border); }
+.tfRow { width: 100%; border: 0; background: transparent; color: var(--foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.tfRow:hover { background: var(--interactive-hover); }
+.tfRow[aria-expanded="true"] { background: var(--interactive-selected); }
+.inspector { display: grid; gap: 10px; padding: 10px 14px 14px; background: var(--surface-muted); min-width: 560px; }
+.inspector > div { display: grid; gap: 2px; }
+.inspectorLabel { font-size: 11px; font-weight: 600; }
+
+.levels { list-style: none; padding: 0 !important; display: grid; gap: 0; }
+.levels li { display: grid; grid-template-columns: 90px 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); margin: 0 !important; }
+.levels li .note { grid-column: 2; }
+
+.math { border-top: 1px solid var(--border); padding-top: 10px; }
+.math summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.math li { font-size: 11px; }
+.validation { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--pending-soft); }
+.validation h3 { margin: 0 0 4px; }
+.validation p { margin: 4px 0; }
+
+/* Phone strip: one line under the quote row, opens the same sheet. */
+.strip { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.strip:disabled { cursor: default; }
+.strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.stripLabel { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; flex: none; }
+.stripBar { position: relative; flex: 0 0 56px; height: 6px; border-radius: 999px; background: var(--chart-down); overflow: hidden; }
+.stripBar > span { position: absolute; inset: 0 auto 0 0; background: var(--chart-up); }
+.stripText { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-strong); }
+.stripChevron { flex: none; width: 14px; height: 14px; color: var(--muted); }

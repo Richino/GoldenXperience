@@ -69,6 +69,7 @@ import { collectPatternV1Cycle, patternV1Disagreement, patternV1Status } from ".
 import { collectBreakoutConfidenceV1Cycle } from "./breakout-confidence-v1-collector.js";
 import { createManualTradeProposal } from "./manual-analysis.js";
 import { explainAnalysis } from "./analyze-explain.js";
+import { MarketControlService } from "./market-control-service.js";
 import { parseExplanationFacts } from "../../frontend/src/lib/strategy/analyze-v2/explain.js";
 import { runTradeMonitor } from "./trade-monitor-service.js";
 import { acceptPullbackSignal, pullbackAutomationForUser, rejectPullbackSignal, runPullbackAutomations, setPullbackAutomation } from "./pullback-automation.js";
@@ -506,6 +507,15 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
     }
     if (url.pathname === "/api/watchlist" && request.method === "GET") {
       return json(request, response, { watchlist: await watchlistSnapshot() });
+    }
+    if (url.pathname === "/api/market-control" && request.method === "GET") {
+      const instrument = (url.searchParams.get("instrument") || "EUR_USD").toUpperCase();
+      if (!isKnownInstrument(instrument)) return json(request, response, { error: `Unknown instrument "${instrument}".` }, 400);
+      try {
+        return json(request, response, await marketControl.snapshot(instrument));
+      } catch (error) {
+        return json(request, response, { error: error instanceof Error ? error.message : "Market control could not be read." }, 502);
+      }
     }
     if (url.pathname === "/api/pair-strength" && request.method === "GET") {
       try {
@@ -1408,6 +1418,20 @@ function cachedPairStrength() {
   });
   return result;
 }
+
+// Market Control: deterministic price-only read (no AI, no news). Shares the
+// candle cache above; the service caches confirmed reads until the next M15 close.
+const marketControl = new MarketControlService(
+  async (instrument, granularity, count) => {
+    const result = await cachedCandles(instrument as MajorInstrument, granularity, count, undefined, "M");
+    return { candles: result.data.candles, live: result.status.state === "connected" };
+  },
+  async (instrument) => {
+    const pricing = await getPricing([instrument as MajorInstrument]);
+    const quote = pricing.status.state === "connected" ? pricing.data.find((q) => q.instrument === instrument) : undefined;
+    return quote && quote.ask > quote.bid ? { bid: quote.bid, ask: quote.ask } : null;
+  },
+);
 
 const TRADABILITY_MAX_BATCH = 40;
 

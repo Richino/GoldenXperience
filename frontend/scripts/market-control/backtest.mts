@@ -21,6 +21,8 @@ import { DEFAULT_MARKET_CONTROL_CONFIG as CFG } from "../../src/lib/market-contr
 import { CandleSeriesIndex } from "../../src/lib/market-control/data-provider";
 import { computeMarketControl } from "../../src/lib/market-control/engine";
 import { ema, lastFinite } from "../../src/lib/market-control/math";
+import { generateSetups, type TradeSetup } from "../../src/lib/market-control/trade-setup-generator";
+import { setupStats, simulateOrder, type OrderOutcome } from "../../src/lib/market-control/backtesting";
 import type { MCCandle, Timeframe } from "../../src/lib/market-control/types";
 
 const CACHE = process.argv[2] ?? "../outputs/market-control-cache";
@@ -68,6 +70,8 @@ const h4 = idx.H4;
 for (let i = 0; i < h4.candles.length; i += 1) if (h4.closeTimes[i]! >= START) decisionTimes.push(h4.closeTimes[i]!);
 
 const rows: Row[] = [];
+interface SetupEvent { t: number; kind: "PULLBACK" | "CONTINUATION"; mirror: boolean; setup: TradeSetup }
+const setupEvents: SetupEvent[] = [];
 const started = Date.now();
 for (const t of decisionTimes) {
   const candles = {} as Record<Timeframe, MCCandle[]>;
@@ -87,6 +91,17 @@ for (const t of decisionTimes) {
     const past = ba.quoteAt(t - h * H);
     prev[h] = q && past ? (q.mid > past.mid ? 1 : q.mid < past.mid ? -1 : 0) : 0;
     labels[h] = labelForward(ba, t, h, PIP, SLIP);
+  }
+  // Setups as the panel would show them at this H4 close, plus the same
+  // logic forced to the opposite side (mirror) as a direction placebo.
+  const spreadNow = q?.spread ?? 0;
+  const natural = generateSetups({ result: r, m15: candles.M15, spread: spreadNow });
+  if (natural.side) {
+    const mirror = generateSetups({ result: r, m15: candles.M15, spread: spreadNow, forceSide: natural.side === "long" ? "short" : "long" });
+    for (const [read, isMirror] of [[natural, false], [mirror, true]] as const) {
+      if (read.pullback) setupEvents.push({ t, kind: "PULLBACK", mirror: isMirror, setup: read.pullback });
+      if (read.continuation) setupEvents.push({ t, kind: "CONTINUATION", mirror: isMirror, setup: read.continuation });
+    }
   }
   rows.push({
     t,
@@ -238,3 +253,33 @@ for (const [k, m] of Object.entries(diag) as Array<[string, ReturnType<typeof di
 console.log("\nby phase", JSON.stringify(summary.byPhase, (_k, v) => (typeof v === "number" ? +v.toFixed(3) : v)));
 console.log("by session", JSON.stringify(summary.bySession, (_k, v) => (typeof v === "number" ? +v.toFixed(3) : v)));
 console.log("by year", JSON.stringify(summary.byYear, (_k, v) => (typeof v === "number" ? +v.toFixed(3) : v)));
+
+// ---------- setup replay ----------
+// One order at a time per setup type: a new one is placed only after the last
+// expired or closed. Orders rest 24h; filled trades are held up to 5 days.
+const ACTIVE = new Set(["WAITING_FOR_PULLBACK", "WAITING_FOR_BREAKOUT", "WAITING_FOR_CONFIRMATION", "ENTRY_CONFIRMED"]);
+const setupResults: Record<string, Record<string, unknown>> = {};
+console.log("\n=== SETUP REPLAY (TP1 / TP2, 24h order life, 5d max hold) ===");
+for (const kind of ["PULLBACK", "CONTINUATION"] as const) {
+  for (const mirror of [false, true]) {
+    for (const target of ["tp1", "tp2"] as const) {
+      const bySplit: Record<string, OrderOutcome[]> = { train: [], validation: [], test: [], all: [] };
+      let freeAt = -Infinity;
+      for (const e of setupEvents) {
+        if (e.kind !== kind || e.mirror !== mirror || e.t < freeAt || !ACTIVE.has(e.setup.status)) continue;
+        const out = simulateOrder(ba, e.t, { side: e.setup.side, orderType: e.setup.orderType, entry: e.setup.entry, stop: e.setup.stop, target: e.setup[target] }, { expiryH: 24, maxHoldH: 120, pipSize: PIP, slippagePips: SLIP });
+        if (!out) continue;
+        freeAt = out.endT;
+        const split = SPLITS.find((sp) => e.t >= sp.from && e.t < sp.to)!;
+        bySplit[split.name]!.push(out);
+        bySplit.all!.push(out);
+      }
+      const name = `${kind.toLowerCase()}${mirror ? " MIRROR" : ""} ${target}`;
+      setupResults[name] = Object.fromEntries(Object.entries(bySplit).map(([k, v]) => [k, setupStats(v)]));
+      const f = (st: ReturnType<typeof setupStats>) => `fills ${String(st.fills).padStart(4)} win ${(st.winRate * 100).toFixed(1)}% avg ${st.avgR.toFixed(3)}R PF ${st.profitFactor.toFixed(2)}`;
+      console.log(`${name.padEnd(28)} | train ${f(setupStats(bySplit.train!))} | val ${f(setupStats(bySplit.validation!))} | test ${f(setupStats(bySplit.test!))} | all ${f(setupStats(bySplit.all!))}`);
+    }
+  }
+}
+summary.setupReplay = setupResults;
+fs.writeFileSync(`${OUT}/summary.json`, JSON.stringify(summary, null, 2));

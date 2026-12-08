@@ -6,6 +6,7 @@ import { computeMarketControl, type MarketControlInput } from "../src/lib/market
 import { confirmedSwings, structureEvents } from "../src/lib/market-control/market-structure";
 import { analyzeTimeframe, classifyControl } from "../src/lib/market-control/timeframe-scoring";
 import { analyzeTrendStrength } from "../src/lib/market-control/trend-strength";
+import { generateSetups } from "../src/lib/market-control/trade-setup-generator";
 import type { MCCandle, Timeframe } from "../src/lib/market-control/types";
 
 let passed = 0;
@@ -166,6 +167,29 @@ test("previous day/week levels come from closed D1 candles", () => {
   const { prevDay, prevWeek } = previousDayWeek(d1);
   assert.equal(prevDay!.high, d1.at(-1)!.high);
   assert.ok(prevWeek && prevWeek.high >= prevWeek.low);
+});
+
+test("setups follow the control side with stops behind entries and targets ahead", () => {
+  for (const drift of [0.0004, -0.0004]) {
+    const inp = input(drift, 31);
+    const result = computeMarketControl(inp);
+    const read = generateSetups({ result, m15: inp.candles.M15, spread: 0.00012 });
+    assert.equal(read.side, drift > 0 ? "long" : "short");
+    const d = drift > 0 ? 1 : -1;
+    for (const s of [read.pullback, read.continuation]) {
+      if (!s) continue;
+      assert.ok((s.entry - s.stop) * d > 0, `${s.kind} stop on the wrong side`);
+      assert.ok((s.tp1 - s.entry) * d > 0 && (s.tp2 - s.tp1) * d >= 0, `${s.kind} targets out of order`);
+      assert.equal(s.orderType.startsWith(d > 0 ? "BUY" : "SELL"), true);
+    }
+  }
+});
+
+test("setups are deterministic", () => {
+  const inp = input(0.0003, 41);
+  const a = generateSetups({ result: computeMarketControl(inp), m15: inp.candles.M15, spread: 0 });
+  const b = generateSetups({ result: computeMarketControl(inp), m15: inp.candles.M15, spread: 0 });
+  assert.deepEqual(a, b);
 });
 
 console.log(`\n${passed} market-control tests passed`);

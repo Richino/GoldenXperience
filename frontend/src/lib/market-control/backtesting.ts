@@ -221,6 +221,112 @@ export function inSplit<T extends { t: number }>(rows: T[], split: Split, horizo
   return rows.filter((r) => r.t >= split.from && r.t + horizonH * 3_600_000 <= split.to);
 }
 
+export interface OrderPlan {
+  side: "long" | "short";
+  orderType: "BUY_LIMIT" | "SELL_LIMIT" | "BUY_STOP" | "SELL_STOP";
+  entry: number;
+  stop: number;
+  target: number;
+}
+
+export interface OrderOutcome {
+  filled: boolean;
+  /** Result in R of the planned risk |entry - stop|, after spread and slippage. */
+  r: number;
+  exit: "target" | "stop" | "timeout" | "expired";
+  /** When the order filled or expired (ms). */
+  endT: number;
+}
+
+/**
+ * Pending order on executable prices from the next M15 bar after `t`.
+ * Buys fill and exit on the ask/bid as a broker would. If the stop and the
+ * target are both touched inside one bar, the stop is assumed first.
+ */
+export function simulateOrder(ba: BidAskSeries, t: number, plan: OrderPlan, opts: { expiryH: number; maxHoldH: number; pipSize: number; slippagePips: number }): OrderOutcome | null {
+  const start = ba.firstAtOrAfter(t);
+  if (start >= ba.rows.length) return null;
+  const long = plan.side === "long";
+  const slip = opts.slippagePips * opts.pipSize;
+  const risk = Math.abs(plan.entry - plan.stop);
+  if (!(risk > 0)) return null;
+  const expiry = t + opts.expiryH * 3_600_000;
+  let fill = Number.NaN;
+  let fillT = 0;
+  let i = start;
+  for (; i < ba.rows.length; i += 1) {
+    const r = ba.rows[i]!;
+    if (r[0] >= expiry) return { filled: false, r: 0, exit: "expired", endT: r[0] };
+    const [, bo, bh, bl, , ao, ah, al] = r;
+    if (plan.orderType === "BUY_LIMIT" && al <= plan.entry) fill = Math.min(plan.entry, ao);
+    else if (plan.orderType === "BUY_STOP" && ah >= plan.entry) fill = Math.max(plan.entry, ao) + slip;
+    else if (plan.orderType === "SELL_LIMIT" && bh >= plan.entry) fill = Math.max(plan.entry, bo);
+    else if (plan.orderType === "SELL_STOP" && bl <= plan.entry) fill = Math.min(plan.entry, bo) - slip;
+    if (Number.isFinite(fill)) {
+      fillT = r[0];
+      break;
+    }
+  }
+  if (!Number.isFinite(fill)) return null;
+  const until = fillT + opts.maxHoldH * 3_600_000;
+  for (let k = i; k < ba.rows.length; k += 1) {
+    const r = ba.rows[k]!;
+    const [, bo, bh, bl, bc, ao, ah, al, ac] = r;
+    const stopHit = long ? bl <= plan.stop : ah >= plan.stop;
+    const targetHit = long ? bh >= plan.target : al <= plan.target;
+    if (stopHit) {
+      // A bar that opens beyond the stop (gap) fills at its open, not the stop.
+      const px = long ? Math.min(plan.stop, k > i ? bo : plan.stop) - slip : Math.max(plan.stop, k > i ? ao : plan.stop) + slip;
+      return { filled: true, r: (long ? px - fill : fill - px) / risk, exit: "stop", endT: r[0] };
+    }
+    if (targetHit) {
+      return { filled: true, r: (long ? plan.target - fill : fill - plan.target) / risk, exit: "target", endT: r[0] };
+    }
+    if (r[0] + 15 * 60_000 >= until) {
+      const px = long ? bc - slip : ac + slip;
+      return { filled: true, r: ((long ? px - fill : fill - px) / risk), exit: "timeout", endT: r[0] };
+    }
+  }
+  return null;
+}
+
+export interface SetupStats {
+  orders: number;
+  fills: number;
+  fillRate: number;
+  winRate: number;
+  avgR: number;
+  profitFactor: number;
+  totalR: number;
+  maxDrawdownR: number;
+}
+
+export function setupStats(outcomes: OrderOutcome[]): SetupStats {
+  const filled = outcomes.filter((o) => o.filled);
+  const rs = filled.map((o) => o.r);
+  const win = rs.filter((r) => r > 0);
+  const lossSum = -rs.filter((r) => r <= 0).reduce((a, b) => a + b, 0);
+  const winSum = win.reduce((a, b) => a + b, 0);
+  let eq = 0;
+  let peak = 0;
+  let dd = 0;
+  for (const r of rs) {
+    eq += r;
+    peak = Math.max(peak, eq);
+    dd = Math.max(dd, peak - eq);
+  }
+  return {
+    orders: outcomes.length,
+    fills: filled.length,
+    fillRate: outcomes.length ? filled.length / outcomes.length : 0,
+    winRate: rs.length ? win.length / rs.length : 0,
+    avgR: rs.length ? eq / rs.length : 0,
+    profitFactor: lossSum > 0 ? winSum / lossSum : winSum > 0 ? Infinity : 0,
+    totalR: eq,
+    maxDrawdownR: dd,
+  };
+}
+
 /** Deterministic PRNG for the random baseline. */
 export function seededSigns(n: number, seed: number): Dir[] {
   let s = seed >>> 0;

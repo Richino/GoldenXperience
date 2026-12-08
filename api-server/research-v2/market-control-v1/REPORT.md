@@ -120,3 +120,32 @@ After the NO_EDGE result, the user asked for the panel as a description of the c
 ## Consistent with earlier research
 
 This matches every prior price-only EUR/USD direction study in this repo (direction-model-v1, exogenous-v1, swing-trend-line, the 4-strategy replay). The direction information isn't in OHLC data. The math here is fine as a **description** of the current state (which side has been in control). It is **not** a forecast, and the UI must not present it as one.
+
+## Setup replay (2026-12-08)
+
+The user asked for pullback and continuation entries, so I built `trade-setup-generator.ts` and replayed it.
+
+How the setups are built:
+- **Side:** the daily plus 4-hour bias.
+- **Pullback:** a limit order at the strongest H4/H1 level behind price, between 0.3 and 3 ATR away. The stop sits 0.25 H1 ATR past the zone.
+- **Continuation:** a stop order just past the last confirmed 1h swing. The stop goes at the last opposite swing.
+- **Targets:** the next levels ahead, with a 1.5R/2.5R fallback when no level is close enough.
+- **Status:** checked against the last closed 15m candle (rejection candle or 15m break of structure).
+
+How the replay was run:
+- Every H4 close from 2020 to 2026, using real bid/ask and 0.2 pip slippage.
+- Orders rest for 24h; filled trades are held at most 5 days.
+- If the stop and target are both hit inside one 15m bar, the stop counts first.
+- Only one order per setup type is open at a time.
+
+| Setup | Trades | Win rate | Avg R (all) | Train | Validation | Test | Mirror (opposite side) |
+|---|---|---|---|---|---|---|---|
+| Pullback, TP1 | 910 | 40.8% | **−0.086** | +0.005 | −0.226 | −0.108 | −0.144 |
+| Pullback, TP2 | 879 | 22.8% | −0.212 | −0.146 | −0.360 | −0.200 | −0.157 |
+| Continuation, TP1 | 286 | 42.0% | −0.034 | −0.033 | −0.162 | +0.045 | −0.247 |
+| Continuation, TP2 | 264 | 37.9% | **+0.082** | +0.084 | −0.092 | +0.204 | −0.242 |
+
+- **Pullback:** loses after spread.
+- **Continuation:** reaching TP2 is slightly positive and beats its mirror by about 0.3R. But validation was negative and n = 264, so the t-statistic is about 1. It is not proven.
+- Both targets are reported, so showing TP2 on the card is a choice I made after seeing the results; keep that in mind when reading it.
+- The panel shows each setup's record next to it.

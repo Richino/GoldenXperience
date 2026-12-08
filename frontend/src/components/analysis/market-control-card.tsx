@@ -6,7 +6,8 @@ import { MobileSheet } from "@/components/ui/mobile-sheet";
 import { apiUrl } from "@/lib/api/url";
 import { displayNameFor, pipSizeFor, precisionFor } from "@/lib/instruments/catalog";
 import { tabVisible } from "@/lib/visible";
-import type { MarketControlHistoryPoint, MarketControlTimeframeView, MarketControlView, MARKET_CONTROL_VALIDATION } from "@/lib/market-control/view-model";
+import { SETUP_RECORD, type MarketControlHistoryPoint, type MarketControlTimeframeView, type MarketControlView, type MARKET_CONTROL_VALIDATION } from "@/lib/market-control/view-model";
+import type { SetupRead, TradeSetup } from "@/lib/market-control/trade-setup-generator";
 import styles from "./market-control.module.css";
 
 interface Snapshot {
@@ -89,30 +90,41 @@ export function MarketControlCard({ instrument, bid, ask, variant = "card" }: {
     };
   }, [instrument]);
 
-  const view = snapshot && snapshot.instrument === instrument ? (mode === "provisional" ? snapshot.provisional : snapshot.confirmed) ?? snapshot.confirmed : null;
+  const current = snapshot && snapshot.instrument === instrument ? snapshot : null;
+  // The card always shows the confirmed read: entries move on candle closes only.
+  const card = current?.confirmed ?? null;
+  const detailView = current ? (mode === "provisional" ? current.provisional : current.confirmed) ?? current.confirmed : null;
   const pip = pipSizeFor(instrument);
-  const liveSpread = bid !== null && ask !== null && ask > bid ? (ask - bid) / pip : snapshot?.spread?.pips ?? null;
-  const stamp = view ? new Date(view.asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+  const liveSpread = bid !== null && ask !== null && ask > bid ? (ask - bid) / pip : current?.spread?.pips ?? null;
+  const stamp = card ? new Date(card.asOf).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
+  const setups = card?.setups ?? null;
+  const digits = precisionFor(instrument);
+  const lead = setups ? leadSetup(setups) : null;
 
   const sheet = (
-    <MobileSheet open={open && Boolean(view)} onClose={() => setOpen(false)} title={`Market control · ${displayNameFor(instrument)}`} eyebrow="Price-only read · no AI, no news" lockPageScroll={false} className={styles.sheet}>
-      {view && snapshot ? <Details snapshot={snapshot} view={view} mode={mode} setMode={setMode} instrument={instrument} liveSpread={liveSpread} showFacts={variant === "strip"} /> : null}
+    <MobileSheet open={open && Boolean(card)} onClose={() => setOpen(false)} title={`Entries · ${displayNameFor(instrument)}`} eyebrow={stamp ? `From the 15m close at ${stamp} · price only` : "Price only"} lockPageScroll={false} className={styles.sheet}>
+      {card && current && detailView ? <div className={styles.details}>
+        <ControlLine view={card} />
+        <Setups setups={setups} digits={digits} full />
+        <details className={styles.math}>
+          <summary>More detail: how the chart reads</summary>
+          <Details snapshot={current} view={detailView} mode={mode} setMode={setMode} instrument={instrument} liveSpread={liveSpread} />
+        </details>
+      </div> : null}
     </MobileSheet>
   );
 
   if (variant === "strip") {
-    const buyer = view?.buyerControl ?? 50;
     return (
       <>
-        <button type="button" className={`${styles.strip} pressable`} onClick={() => setOpen(true)} disabled={!view}
-          aria-label={view ? `Market control: buyers ${pct(buyer)}, sellers ${pct(100 - buyer)}, ${words(view.classification)}, ${words(view.phase)}. Open details.` : "Market control loading"}>
-          <span className={styles.stripLabel}>Control</span>
-          {view ? <>
-            <span className={`metric-number ${styles.up}`}>{Math.round(buyer)}%</span>
-            <span className={styles.stripBar} aria-hidden="true"><span style={{ width: `${buyer}%` }} /></span>
-            <span className={`metric-number ${styles.down}`}>{Math.round(100 - buyer)}%</span>
-            <span className={styles.stripText}>{words(view.classification)} · {words(view.phase)}</span>
-          </> : <span className={styles.stripText}>{error ?? (snapshot && !snapshot.live ? "Live candles unavailable" : "Reading candles…")}</span>}
+        <button type="button" className={`${styles.strip} pressable`} onClick={() => setOpen(true)} disabled={!card}
+          aria-label={card ? `${controlText(card)}. ${lead ? `${ORDER[lead.orderType]} ${lead.entry.toFixed(digits)}, ${STATUS[lead.status]}` : setups?.reason ?? ""}. Open entries.` : "Market control loading"}>
+          {card ? <>
+            <span className={`${styles.stripSide} ${card.buyerControl >= 50 ? styles.up : styles.down}`}>{controlShort(card)}</span>
+            <span className={styles.stripText}>
+              {lead ? <><b className="metric-number">{ORDER[lead.orderType]} {lead.entry.toFixed(digits)}</b> · {STATUS[lead.status]}</> : "No setup"}
+            </span>
+          </> : <span className={styles.stripText}>{error ?? (current && !current.live ? "Live candles unavailable" : "Reading chart…")}</span>}
           <ChevronRight aria-hidden="true" className={styles.stripChevron} />
         </button>
         {sheet}
@@ -123,30 +135,93 @@ export function MarketControlCard({ instrument, bid, ask, variant = "card" }: {
   return (
     <section className={`nl-cside-card ${styles.card}`} aria-labelledby="mc-title">
       <div className="nl-cside-head">
-        <h2 id="mc-title">Market control</h2>
-        <span className="nl-cside-tag metric-number">{view ? (view.provisional ? "Live · provisional" : `Confirmed · ${stamp}`) : "Price only"}</span>
+        <h2 id="mc-title">Entries</h2>
+        <span className="nl-cside-tag metric-number">{stamp ? `15m close · ${stamp}` : "Price only"}</span>
       </div>
-      {error && !view ? <p className="nl-cside-note is-caution">{error}</p> : null}
-      {!view && !error ? <p className="nl-cside-empty">{snapshot && !snapshot.live ? "Live candles are unavailable." : "Reading candles…"}</p> : null}
-      {view ? (
+      {error && !card ? <p className="nl-cside-note is-caution">{error}</p> : null}
+      {!card && !error ? <p className="nl-cside-empty">{current && !current.live ? "Live candles are unavailable." : "Reading chart…"}</p> : null}
+      {card ? (
         <>
-          <ControlBar buyer={view.buyerControl} />
-          <p className={styles.headline}>
-            <b>{words(view.classification)}</b> · {words(view.phase)}
-          </p>
-          <dl className={styles.facts}>
-            <div><dt>Trend strength (H4)</dt><dd>{view.trendStrength === null ? "—" : `${Math.round(view.trendStrength * 100)}%`}</dd></div>
-            <div><dt>Momentum (H1)</dt><dd>{view.momentum ? `${view.momentum.direction}, ${view.momentum.state}` : "—"}</dd></div>
-            <div><dt>Reversal risk</dt><dd>{words(view.reversalRisk)}</dd></div>
-            <div><dt>Spread</dt><dd className="metric-number">{liveSpread === null ? "—" : `${liveSpread.toFixed(1)} pips`}</dd></div>
-            <div><dt>Volatility</dt><dd>{words(snapshot?.provisional?.risk.volatility ?? view.risk.volatility)}</dd></div>
-          </dl>
-          <p className={styles.caveat}>Describes the chart now, not a forecast. Tested out of sample, it called direction no better than a coin flip.</p>
-          <button type="button" className={`${styles.more} pressable`} onClick={() => setOpen(true)}>How this is scored</button>
+          <ControlLine view={card} />
+          <Setups setups={setups} digits={digits} />
+          <button type="button" className={`${styles.more} pressable`} onClick={() => setOpen(true)}>Details</button>
         </>
       ) : null}
       {sheet}
     </section>
+  );
+}
+
+const ORDER: Record<TradeSetup["orderType"], string> = { BUY_LIMIT: "Buy limit", SELL_LIMIT: "Sell limit", BUY_STOP: "Buy stop", SELL_STOP: "Sell stop" };
+const STATUS: Record<TradeSetup["status"], string> = {
+  WAITING_FOR_PULLBACK: "Waiting for pullback",
+  WAITING_FOR_BREAKOUT: "Waiting for breakout",
+  WAITING_FOR_CONFIRMATION: "Waiting for 15m confirmation",
+  ENTRY_CONFIRMED: "Entry confirmed",
+  OVEREXTENDED: "Overextended, wait",
+  INVALIDATED: "Invalidated",
+  NO_TRADE: "No trade",
+};
+const READY = new Set<TradeSetup["status"]>(["ENTRY_CONFIRMED"]);
+const LIVE = new Set<TradeSetup["status"]>(["WAITING_FOR_PULLBACK", "WAITING_FOR_BREAKOUT", "WAITING_FOR_CONFIRMATION", "ENTRY_CONFIRMED"]);
+
+/** The setup to headline: a confirmed one first, then any still live, pullback before continuation. */
+function leadSetup(read: SetupRead): TradeSetup | null {
+  const list = [read.pullback, read.continuation].filter((x): x is TradeSetup => x !== null);
+  return list.find((x) => READY.has(x.status)) ?? list.find((x) => LIVE.has(x.status)) ?? list[0] ?? null;
+}
+
+const controlShort = (v: MarketControlView) => (v.buyerControl >= 50 ? `Buyers ${Math.round(v.buyerControl)}%` : `Sellers ${Math.round(v.sellerControl)}%`);
+const controlText = (v: MarketControlView) => `${v.buyerControl >= 50 ? "Buyers" : "Sellers"} in control, ${Math.round(Math.max(v.buyerControl, v.sellerControl))}%, ${words(v.phase).toLowerCase()}`;
+
+function ControlLine({ view }: { view: MarketControlView }) {
+  const buyers = view.buyerControl >= 50;
+  return (
+    <div className={styles.controlLine}>
+      <p className={styles.headline}>
+        <b className={buyers ? styles.up : styles.down}>{buyers ? "Buyers" : "Sellers"} in control · {Math.round(Math.max(view.buyerControl, view.sellerControl))}%</b> · {words(view.phase).toLowerCase()}
+      </p>
+      <div className={styles.bar} aria-hidden="true"><span className={styles.barBuy} style={{ width: `${view.buyerControl}%` }} /><i className={styles.barMid} /></div>
+    </div>
+  );
+}
+
+function Setups({ setups, digits, full = false }: { setups: SetupRead | null; digits: number; full?: boolean }) {
+  if (!setups || !setups.side) return <p className={styles.note}>{setups?.reason ?? "No setup."}</p>;
+  const list = [setups.pullback, setups.continuation].filter((x): x is TradeSetup => x !== null);
+  if (!list.length) return <p className={styles.note}>No clean pullback level or swing to break right now.</p>;
+  const px = (v: number) => v.toFixed(digits);
+  return (
+    <div className={styles.setups}>
+      {list.map((x) => {
+        const rec = SETUP_RECORD[x.kind];
+        return (
+          <article key={x.kind} className={`${styles.setup} ${READY.has(x.status) ? styles.ready : LIVE.has(x.status) ? "" : styles.dim}`}>
+            <header>
+              <span className={styles.setupKind}>{x.kind === "PULLBACK" ? "Pullback" : "Continuation"} · <b className={x.side === "long" ? styles.up : styles.down}>{ORDER[x.orderType]}</b></span>
+              <span className={styles.status}>{STATUS[x.status]}</span>
+            </header>
+            <dl className={`${styles.levelsGrid} metric-number`}>
+              <div><dt>Entry</dt><dd>{px(x.entry)}</dd></div>
+              <div><dt>Stop</dt><dd className={styles.down}>{px(x.stop)}</dd></div>
+              <div><dt>TP1</dt><dd className={styles.up}>{px(x.tp1)}</dd></div>
+              <div><dt>TP2</dt><dd className={styles.up}>{px(x.tp2)}</dd></div>
+            </dl>
+            <p className={styles.note}>
+              {x.zone ? <>Zone {px(x.zone.low)}–{px(x.zone.high)} · </> : null}R:R {x.rr1.toFixed(1)} / {x.rr2.toFixed(1)}
+            </p>
+            {full ? <>
+              <p className={styles.note}><b>Next:</b> {x.confirmation}</p>
+              <p className={styles.note}><b>Cancel if:</b> {x.invalidation}</p>
+              <p className={styles.note}><b>Built from:</b> {x.basis}</p>
+            </> : <p className={styles.note}>{x.confirmation}</p>}
+            <p className={styles.record}>
+              Past {rec.trades} trades: hit {rec.target} {(rec.winRate * 100).toFixed(0)}% · {rec.avgR >= 0 ? "+" : "−"}{Math.abs(rec.avgR).toFixed(2)}R avg · {rec.verdict}
+            </p>
+          </article>
+        );
+      })}
+    </div>
   );
 }
 
@@ -165,10 +240,8 @@ function ControlBar({ buyer }: { buyer: number }) {
   );
 }
 
-function Details({ snapshot, view, mode, setMode, instrument, liveSpread, showFacts }: {
+function Details({ snapshot, view, mode, setMode, instrument, liveSpread }: {
   snapshot: Snapshot; view: MarketControlView; mode: "confirmed" | "provisional"; setMode(m: "confirmed" | "provisional"): void; instrument: string; liveSpread: number | null;
-  /** The phone strip shows only the bar, so the sheet repeats the card's facts. */
-  showFacts?: boolean;
 }) {
   const [openTf, setOpenTf] = useState<string | null>(null);
   const digits = precisionFor(instrument);
@@ -185,14 +258,6 @@ function Details({ snapshot, view, mode, setMode, instrument, liveSpread, showFa
       <ControlBar buyer={view.buyerControl} />
       <p className={styles.headline}><b>{words(view.classification)}</b> · {words(view.phase)} · market score {signed(view.marketScore)}</p>
       {view.phaseReasons.length ? <p className={styles.note}>{view.phaseReasons.join(" ")}</p> : null}
-      {showFacts ? <>
-        <dl className={styles.facts}>
-          <div><dt>Trend strength (H4)</dt><dd>{view.trendStrength === null ? "—" : `${Math.round(view.trendStrength * 100)}%`}</dd></div>
-          <div><dt>Momentum (H1)</dt><dd>{view.momentum ? `${view.momentum.direction}, ${view.momentum.state}` : "—"}</dd></div>
-          <div><dt>Reversal risk</dt><dd>{words(view.reversalRisk)}</dd></div>
-        </dl>
-        <p className={styles.caveat}>Describes the chart now, not a forecast. Tested out of sample, it called direction no better than a coin flip.</p>
-      </> : null}
 
       <h3>Buyer control over the last {snapshot.history.length} 4-hour closes</h3>
       <HistoryChart points={snapshot.history} />

@@ -8,7 +8,8 @@ import {
   type MarketControlHistoryPoint,
   type MarketControlView,
 } from "../../frontend/src/lib/market-control/view-model.js";
-import { pipSizeFor } from "../../frontend/src/lib/instruments/catalog.js";
+import { pipSizeFor, precisionFor } from "../../frontend/src/lib/instruments/catalog.js";
+import { generateSetups } from "../../frontend/src/lib/market-control/trade-setup-generator.js";
 import type { Candle } from "../../frontend/src/types/forex.js";
 
 type CandleLoader = (instrument: string, granularity: string, count: number) => Promise<{ candles: Candle[]; live: boolean }>;
@@ -104,7 +105,10 @@ export class MarketControlService {
         const r = computeMarketControl({ instrument, asOf: t, pipSize: pip, candles: asOf(t) }, CONFIG);
         return { t: new Date(t).toISOString(), buyer: Math.round(r.buyerControl * 10) / 10, phase: r.regime.phase };
       });
-      cached = { key: confirmedAt, view: toMarketControlView(confirmed, CONFIG), history };
+      // Entries come from the confirmed read only, so they change when a 15m
+      // candle closes or structure moves, never with each tick.
+      const setups = generateSetups({ result: confirmed, m15: asOf(confirmedAt).M15, spread: quote ? quote.ask - quote.bid : 0, digits: precisionFor(instrument) });
+      cached = { key: confirmedAt, view: toMarketControlView(confirmed, CONFIG, setups), history };
       this.confirmedCache.set(instrument, cached);
     }
 

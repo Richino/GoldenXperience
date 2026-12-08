@@ -1,4 +1,5 @@
 import type { MarketControlConfig } from "./configuration";
+import type { SetupRead } from "./trade-setup-generator";
 import type { ComponentScores, ControlClass, MarketControlResult, MarketPhase, PriceLevel, Timeframe } from "./types";
 import { TIMEFRAMES } from "./types";
 
@@ -49,12 +50,14 @@ export interface MarketControlView {
   keyLevels: Array<MarketControlLevelView & { timeframe: Timeframe }>;
   explanation: string[];
   configVersion: string;
+  /** Pullback and continuation entries from structure (confirmed reads only). */
+  setups: SetupRead | null;
 }
 
 const level = (l: PriceLevel | null): MarketControlLevelView | null =>
   l ? { price: l.price, kind: l.kind, strength: l.strength, distanceAtr: l.distanceAtr, touches: l.touches, sources: l.sources, flipped: l.flipped } : null;
 
-export function toMarketControlView(result: MarketControlResult, config: MarketControlConfig): MarketControlView {
+export function toMarketControlView(result: MarketControlResult, config: MarketControlConfig, setups: SetupRead | null = null): MarketControlView {
   const timeframes: MarketControlTimeframeView[] = [];
   for (const tf of TIMEFRAMES) {
     const a = result.timeframes[tf];
@@ -125,6 +128,7 @@ export function toMarketControlView(result: MarketControlResult, config: MarketC
     keyLevels,
     explanation: result.explanation,
     configVersion: config.version,
+    setups,
   };
 }
 
@@ -145,3 +149,13 @@ export const MARKET_CONTROL_VALIDATION = {
   summary:
     "Out of sample this score called EUR/USD direction no better than a coin flip at 12 hours to 5 days and lost about the spread per trade. Read it as a description of who has been in control, not a forecast.",
 };
+
+/**
+ * Replay of these exact setups on EUR/USD 2020–2026 (H4 decisions, real bid/ask,
+ * 0.2 pip slippage, 24h order life, 5-day max hold, stop assumed first when both
+ * are hit in one 15m bar). Source: api-server/research-v2/market-control-v1/summary.json.
+ */
+export const SETUP_RECORD = {
+  PULLBACK: { target: "TP1", trades: 910, winRate: 0.408, avgR: -0.086, testAvgR: -0.108, verdict: "Loses after spread" },
+  CONTINUATION: { target: "TP2", trades: 264, winRate: 0.379, avgR: 0.082, testAvgR: 0.204, verdict: "Small positive, not proven" },
+} as const;

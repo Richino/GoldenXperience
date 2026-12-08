@@ -10,6 +10,7 @@ import {
 } from "../../frontend/src/lib/market-control/view-model.js";
 import { pipSizeFor, precisionFor } from "../../frontend/src/lib/instruments/catalog.js";
 import { generateSetups } from "../../frontend/src/lib/market-control/trade-setup-generator.js";
+import { describeReplacement, generateSwingSetups, type SwingRead } from "../../frontend/src/lib/market-control/swing-setup-generator.js";
 import type { Candle } from "../../frontend/src/types/forex.js";
 
 type CandleLoader = (instrument: string, granularity: string, count: number) => Promise<{ candles: Candle[]; live: boolean }>;
@@ -24,6 +25,12 @@ const HISTORY_EXTRA: Record<Timeframe, number> = { D1: 15, H4: HISTORY_POINTS, H
 /** Confirmed reads and history change only when candles close; provisional reads are reused briefly. */
 const PROVISIONAL_REUSE_MS = 15_000;
 const SPREAD_SAMPLES = 240;
+/** H1 bars for the swing generator's 30-day reach and 60-day move profiles. */
+const SWING_H1_BARS = 24 * 62;
+
+/** v2 swing setups (not yet validated; see research-v2/market-control-swing-v2) plus why a setup changed since the last read. */
+/** replaced is keyed `${kind}_${reach}`, e.g. PULLBACK_NEAR. */
+export type SwingSnapshot = SwingRead & { replaced: Record<string, string | null> };
 
 export interface MarketControlSnapshot {
   instrument: string;
@@ -34,6 +41,7 @@ export interface MarketControlSnapshot {
   validation: typeof MARKET_CONTROL_VALIDATION;
   live: boolean;
   generatedAt: string;
+  swing: SwingSnapshot | null;
 }
 
 /**
@@ -43,7 +51,7 @@ export interface MarketControlSnapshot {
  * spread. Nothing here places or suggests orders.
  */
 export class MarketControlService {
-  private confirmedCache = new Map<string, { key: number; view: MarketControlView | null; history: MarketControlHistoryPoint[] }>();
+  private confirmedCache = new Map<string, { key: number; view: MarketControlView | null; history: MarketControlHistoryPoint[]; swing: SwingSnapshot | null }>();
   private snapshotCache = new Map<string, { expiresAt: number; result: Promise<MarketControlSnapshot> }>();
   private spreads = new Map<string, number[]>();
 
@@ -63,8 +71,16 @@ export class MarketControlService {
 
   private async build(instrument: string): Promise<MarketControlSnapshot> {
     const tfs: Timeframe[] = ["D1", "H4", "H1", "M15"];
+    // One retry per timeframe: a single dropped OANDA request should not blank the read.
+    const loadOne = async (tf: Timeframe) => {
+      const count = Math.max(CONFIG.timeframes[tf].lookback + HISTORY_EXTRA[tf] + 5, tf === "H1" ? SWING_H1_BARS : 0);
+      const first = await this.loadCandles(instrument, GRANULARITY[tf], count).catch(() => ({ candles: [] as Candle[], live: false }));
+      if (first.live) return first;
+      await new Promise((r) => setTimeout(r, 800));
+      return this.loadCandles(instrument, GRANULARITY[tf], count).catch(() => first);
+    };
     const [loaded, quote] = await Promise.all([
-      Promise.all(tfs.map((tf) => this.loadCandles(instrument, GRANULARITY[tf], CONFIG.timeframes[tf].lookback + HISTORY_EXTRA[tf] + 5))),
+      Promise.all(tfs.map(loadOne)),
       this.loadQuote(instrument).catch(() => null),
     ]);
     const live = loaded.every((l) => l.live);
@@ -88,7 +104,7 @@ export class MarketControlService {
     const spread = quote ? { ...quote, pips: (quote.ask - quote.bid) / pip } : null;
 
     if (!live || !closed.M15.length) {
-      return { instrument, confirmed: null, provisional: null, history: [], spread, validation: MARKET_CONTROL_VALIDATION, live, generatedAt };
+      return { instrument, confirmed: null, provisional: null, history: [], spread, validation: MARKET_CONTROL_VALIDATION, live, generatedAt, swing: null };
     }
 
     // Confirmed: as of the latest M15 close. Every other timeframe is sliced to
@@ -108,7 +124,16 @@ export class MarketControlService {
       // Entries come from the confirmed read only, so they change when a 15m
       // candle closes or structure moves, never with each tick.
       const setups = generateSetups({ result: confirmed, m15: asOf(confirmedAt).M15, spread: quote ? quote.ask - quote.bid : 0, digits: precisionFor(instrument) });
-      cached = { key: confirmedAt, view: toMarketControlView(confirmed, CONFIG, setups), history };
+      const digits = precisionFor(instrument);
+      const read = generateSwingSetups({ result: confirmed, h1: index.H1.closedAsOf(confirmedAt, SWING_H1_BARS), m15: asOf(confirmedAt).M15, spread: quote ? quote.ask - quote.bid : 0, digits });
+      // Setups only change on candle closes; when one is replaced, say why.
+      const prev = cached?.swing ?? null;
+      const replaced: Record<string, string | null> = {};
+      for (const next of read.setups) {
+        const old = prev?.setups.find((p) => p.kind === next.kind && p.reach === next.reach);
+        replaced[`${next.kind}_${next.reach}`] = old ? describeReplacement(old, next, lastM15.close, read.adr, digits) : null;
+      }
+      cached = { key: confirmedAt, view: toMarketControlView(confirmed, CONFIG, setups), history, swing: { ...read, replaced } };
       this.confirmedCache.set(instrument, cached);
     }
 
@@ -125,6 +150,7 @@ export class MarketControlService {
       validation: MARKET_CONTROL_VALIDATION,
       live,
       generatedAt,
+      swing: cached.swing,
     };
   }
 }

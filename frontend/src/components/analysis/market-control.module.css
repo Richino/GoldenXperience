@@ -1,5 +1,6 @@
 /* Keeps its natural height in the chart side column; Upcoming news takes the rest. */
-.card.card { display: flex; flex: 0 0 auto; flex-direction: column; gap: 10px; }
+.card.card { display: flex; flex: 0 0 auto; flex-direction: column; }
+.cardBody { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px 16px; }
 .up { color: var(--chart-up); }
 .down { color: var(--chart-down); }
 .flat { color: var(--muted); }
@@ -24,12 +25,14 @@
 .more:hover { background: var(--interactive-hover); }
 .more:focus-visible, .toggle button:focus-visible, .tfRow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.sheet.sheet.sheet { height: min(90dvh, 60rem); max-height: min(90dvh, 60rem); }
+.sheet.sheet.sheet { height: min(90dvh, 60rem); max-height: min(90dvh, 60rem); overflow: hidden; }
+.sheet :global(.mobile-sheet-body) { overflow-x: hidden; }
+.sheet > :global(.mobile-sheet-footer) { flex: 0 0 auto; min-width: 0; }
 @media (min-width: 1024px) {
-  .sheet.sheet { display: flex; width: min(880px, calc(100vw - 48px)); margin: auto; top: 0; bottom: 0; border-radius: 20px; }
+  .sheet.sheet { display: flex; width: min(880px, calc(100vw - 48px)); margin: auto; top: 0; bottom: 0; border-bottom: 1px solid var(--border); border-radius: 20px; }
   :global(.mobile-sheet-backdrop):has(+ .sheet) { display: block; }
 }
-.details { display: grid; gap: 12px; font-size: 13px; line-height: 1.55; color: var(--foreground); padding-bottom: 24px; min-width: 0; }
+.details { display: grid; gap: 12px; font-size: 13px; line-height: 1.55; color: var(--foreground); padding-bottom: 12px; min-width: 0; }
 .details h3 { margin: 10px 0 0; font-size: 13px; font-weight: 600; }
 .details ul { margin: 0; padding-left: 18px; }
 .details li { margin: 4px 0; }
@@ -71,7 +74,7 @@
 .validation p { margin: 4px 0; }
 
 /* Phone strip: one line under the quote row, opens the same sheet. */
-.strip { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.strip { display: flex; align-items: center; gap: 8px; width: calc(100% - 2rem); min-height: 36px; padding: 6px 10px; margin: 2px 1rem 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .strip:disabled { cursor: default; }
 .strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .stripLabel { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; flex: none; }
@@ -90,10 +93,145 @@
 .ready { border-color: var(--accent); }
 .ready .status { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .dim { opacity: .6; }
-.levelsGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.levelsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.levelsGrid dt small { font-size: 10px; opacity: .8; }
 .levelsGrid > div { display: grid; gap: 1px; }
 .levelsGrid dt { font-size: 10px; color: var(--muted); }
 .levelsGrid dd { margin: 0; font-size: 12px; font-weight: 600; }
-.record { margin: 0; font-size: 10px; color: var(--pending); }
+.record { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted-strong); }
 .stripSide { flex: none; font-size: 12px; font-weight: 600; }
 .stripText b { font-weight: 600; color: var(--foreground); }
+.warning { margin: 0; font-size: 12px; color: var(--pending); font-weight: 600; }
+/* Lives in the sheet footer, below the scrolling body. */
+.refreshRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+.refreshStatus { display: grid; gap: 3px; min-width: 0; color: var(--muted-strong); font-size: 11px; line-height: 1.2; }
+.refreshStatus time, .refreshTimeEmpty { color: var(--foreground); font-size: 13px; font-weight: 600; }
+.refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 116px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--on-accent) 12%, transparent);
+  border-radius: 12px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.refresh:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.refresh:disabled { opacity: .6; cursor: default; }
+.refresh svg { width: 14px; height: 14px; }
+.spin { animation: mcSpin 0.9s linear infinite; }
+@keyframes mcSpin { to { transform: rotate(360deg); } }
+.plainLevels { display: grid; gap: 2px; }
+.plainLevels p { margin: 0; display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.plainLevels span { min-width: 76px; color: var(--muted-strong); }
+.plainLevels b { font-size: 15px; font-weight: 600; }
+.plainLevels small { font-size: 11px; color: var(--muted); }
+.recordTag { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft, rgba(0,0,0,.05)); color: var(--foreground); font-weight: 600; }
+.outlook { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-muted, rgba(0,0,0,.03)); }
+.outlook > div { display: grid; gap: 1px; }
+.outlook dt { font-size: 10px; color: var(--muted); }
+.outlook dd { margin: 0; font-size: 12px; font-weight: 600; }
+.setupKind .recordTag { margin-left: 6px; }
+
+/* Setup cards v2: header, price tiles, outcome rows, folded how-to. */
+.setup { gap: 10px; padding: 12px; border-radius: 14px; }
+.setupHead { display: grid !important; grid-template-columns: auto 1fr auto; align-items: center !important; gap: 10px; }
+.letter { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; font-size: 13px; font-weight: 700; }
+.letterBuy { background: color-mix(in srgb, var(--chart-up) 14%, transparent); color: var(--chart-up); }
+.letterSell { background: color-mix(in srgb, var(--chart-down) 14%, transparent); color: var(--chart-down); }
+.setupTitle { display: grid; gap: 1px; min-width: 0; }
+.setupTitle b { font-size: 14px; font-weight: 650; color: var(--foreground); }
+.setupTitle small { font-size: 11.5px; color: var(--muted); }
+.warnBox { margin: 0; padding: 7px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: var(--foreground); background: color-mix(in srgb, var(--pending) 12%, transparent); }
+.warnBox b { color: var(--pending); }
+.priceGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.priceTile { display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+.priceTile span { font-size: 11px; color: var(--muted-strong); }
+.priceTile b { font-size: 16px; font-weight: 650; color: var(--foreground); }
+.priceTile small { font-size: 11px; color: var(--muted); }
+.tileStop { background: color-mix(in srgb, var(--chart-down) 8%, transparent); }
+.tileStop b { color: var(--chart-down); }
+.tileTarget { background: color-mix(in srgb, var(--chart-up) 8%, transparent); }
+.tileTarget b { color: var(--chart-up); }
+.waitLine { margin: 0; display: grid; gap: 2px; font-size: 12.5px; line-height: 1.45; color: var(--foreground); }
+.waitLine span { font-size: 11px; font-weight: 600; color: var(--muted-strong); }
+.howTo { border-top: 1px solid var(--border); padding-top: 8px; }
+.howTo summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--foreground); list-style: none; display: flex; justify-content: space-between; }
+.howTo summary::-webkit-details-marker { display: none; }
+.howTo summary::after { content: "Show"; font-weight: 500; color: var(--muted); font-size: 11.5px; }
+.howTo[open] summary::after { content: "Hide"; }
+.howTo dl { display: grid; gap: 8px; margin: 8px 0 0; }
+.howTo dt { font-size: 11px; font-weight: 600; color: var(--muted-strong); }
+.howTo dd { margin: 1px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--foreground); }
+
+/* Greens: tint from the theme's lime fill (fresh) rather than the olive chart-up (muddy on white). */
+.outlook { background: var(--background); border: 1px solid var(--border); }
+.priceTile { background: var(--background); }
+.tileTarget { background: color-mix(in srgb, var(--accent-fill, var(--accent)) 24%, var(--surface)); }
+.tileTarget b { color: var(--accent); }
+.tileStop { background: color-mix(in srgb, var(--chart-down) 9%, var(--surface)); }
+.refresh { border-color: color-mix(in srgb, var(--accent-fill, var(--accent)) 70%, var(--accent)); box-shadow: none; }
+:global(html.dark) .refresh { border-color: transparent; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-fill, var(--accent)) 30%, transparent); }
+:global(html.dark) .tileTarget { background: color-mix(in srgb, var(--accent-fill, var(--accent)) 10%, var(--surface)); }
+
+.rrLine { margin: 0; font-size: 11.5px; color: var(--muted-strong); }
+.rrLine b { color: var(--foreground); }
+/* Zone history */
+.zoneBox { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.zoneHint { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.45; }
+.zoneHead { display: grid; gap: 1px; }
+.zoneHead b { font-size: 13px; }
+.zoneHead small { font-size: 11px; color: var(--muted); }
+.zoneNowLine { margin: 0; font-size: 12px; color: var(--muted-strong); }
+.zoneNowLine b { color: var(--foreground); }
+.zoneRow { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--background); border: 1px solid transparent; }
+.zoneNow { border-color: color-mix(in srgb, var(--accent-fill, var(--accent)) 80%, var(--accent)); background: color-mix(in srgb, var(--accent-fill, var(--accent)) 14%, var(--surface)); }
+.zoneRowHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.zoneRowHead small { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.zoneTag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #0b0c0a); }
+.zoneNums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.zoneNums span { display: grid; gap: 1px; }
+.zoneNums small { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+.zoneNums b { font-size: 14px; font-weight: 650; }
+.zoneNums i { font-style: normal; }
+.zoneGood { color: var(--accent); }
+.zoneBad { color: var(--chart-down); }
+.zoneFoot { margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--muted); }
+
+/* Strip v2: control pill · setup + price · status chip · arrow. */
+.strip { gap: 10px; min-height: 50px; padding: 7px 8px 7px 7px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 4%, transparent), 0 6px 18px -10px color-mix(in srgb, var(--foreground) 18%, transparent); }
+/* Control gauge: a ring filled to the leading side's share. */
+.stripSide { --tone: var(--chart-down); position: relative; display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: conic-gradient(var(--tone) var(--pct, 50%), color-mix(in srgb, var(--tone) 14%, var(--surface)) 0); }
+.stripSide::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--surface); }
+.stripSide > span { position: relative; font-size: 13px; font-weight: 700; color: var(--tone); letter-spacing: -.02em; }
+.sideBuy { --tone: var(--chart-up); color: var(--chart-up); }
+.sideSell { --tone: var(--chart-down); color: var(--chart-down); }
+.stripMain { display: grid; flex: 1 1 auto; min-width: 0; gap: 2px; line-height: 1.25; }
+.stripMain b { font-size: 13.5px; font-weight: 650; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stripMain small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stripMain small em { font-style: normal; font-weight: 600; }
+.stripMain small .metric-number { color: var(--muted-strong); font-weight: 600; }
+.stripStatus { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted-strong); background: var(--background); }
+.stripStatus i { width: 6px; height: 6px; border-radius: 50%; background: var(--pending, #c58a00); }
+.stripReady { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #0b0c0a); }
+.stripReady i { background: currentColor; animation: mcPulse 1.4s ease-in-out infinite; }
+@keyframes mcPulse { 50% { opacity: .35; } }
+.stripGo { display: grid; place-items: center; flex: none; width: 18px; color: var(--muted); }
+.stripGo svg { width: 16px; height: 16px; }
+:global(html.dark) .strip { box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .stripReady i, .spin { animation: none; } }

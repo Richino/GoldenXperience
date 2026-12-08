@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Ellipsis, Maximize2, Minimize2, SlidersHorizontal, X } from "lucide-react";
+import styles from "./chart-quick-ring.module.css";
+
+/**
+ * Quick ring for the mobile chart: a short tap on the chart itself opens a ring
+ * of buttons around the finger (timeframes, indicators, fullscreen, more).
+ * Drags, pinches, long-press crosshairs and taps on the chart's own buttons and
+ * trade lines are left alone: only a quick, still, single-finger tap on the
+ * chart canvas opens it.
+ */
+const TAP_MS = 350;
+const TAP_SLOP_PX = 8;
+/** Wide enough for 10 buttons (7 timeframes + 3 tools) without touching. */
+const RADIUS = 92;
+const ITEM = 44;
+const EDGE = 8;
+
+export interface QuickRingProps<T extends string> {
+  containerRef: RefObject<HTMLElement | null>;
+  timeframes: readonly T[];
+  labels: Partial<Record<T, string>>;
+  timeframe: T;
+  onTimeframe: (value: T) => void;
+  indicatorCount: number;
+  onIndicators: () => void;
+  fullscreen: boolean;
+  onFullscreen: () => void;
+  onMore: () => void;
+  disabled?: boolean;
+}
+
+type Item = { key: string; label: string; content: ReactNode; active?: boolean; badge?: number; onSelect: () => void };
+
+export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
+  const { containerRef, disabled } = props;
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || disabled) return;
+    const pointers = new Set<number>();
+    let start: { id: number; x: number; y: number; t: number; valid: boolean } | null = null;
+
+    const down = (e: PointerEvent) => {
+      pointers.add(e.pointerId);
+      if (pointers.size > 1) { start = null; return; }
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      // Only the chart canvas itself: buttons, trade chips and drag handles keep their own taps.
+      const valid = e.target instanceof HTMLCanvasElement;
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, valid };
+    };
+    const move = (e: PointerEvent) => {
+      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) start = null;
+    };
+    const up = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      const s = start;
+      start = null;
+      if (!s || !s.valid || e.pointerId !== s.id || e.timeStamp - s.t > TAP_MS) return;
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP_PX) return;
+      const r = el.getBoundingClientRect();
+      const reach = RADIUS + ITEM / 2 + EDGE;
+      const clamp = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
+      setAt({ x: clamp(e.clientX - r.left, reach, r.width - reach), y: clamp(e.clientY - r.top, reach, r.height - reach) });
+    };
+    const cancel = (e: PointerEvent) => { pointers.delete(e.pointerId); start = null; };
+
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", cancel);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", cancel);
+    };
+  }, [containerRef, disabled]);
+
+  useEffect(() => {
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAt(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [at]);
+
+  if (!at || disabled) return null;
+  const p = props;
+  const close = () => setAt(null);
+  const pick = (fn: () => void) => () => { close(); fn(); };
+  const items: Item[] = [
+    ...p.timeframes.map((tf) => ({ key: tf, label: p.labels[tf] ?? tf, content: <span className={styles.tf}>{p.labels[tf] ?? tf}</span>, active: tf === p.timeframe, onSelect: pick(() => p.onTimeframe(tf)) })),
+    { key: "indicators", label: "Indicators", content: <SlidersHorizontal strokeWidth={2} />, badge: p.indicatorCount, onSelect: pick(p.onIndicators) },
+    { key: "fullscreen", label: p.fullscreen ? "Exit fullscreen" : "Fullscreen", content: p.fullscreen ? <Minimize2 strokeWidth={2} /> : <Maximize2 strokeWidth={2} />, onSelect: pick(p.onFullscreen) },
+    { key: "more", label: "More chart tools", content: <Ellipsis strokeWidth={2} />, onSelect: pick(p.onMore) },
+  ];
+
+  return (
+    <div className={styles.layer} onPointerDown={(e) => { if (e.target === e.currentTarget) { e.stopPropagation(); close(); } }}>
+      <div className={styles.ring} role="menu" aria-label="Chart quick menu" style={{ left: at.x, top: at.y, "--ring-r": `${RADIUS}px`, "--ring-item": `${ITEM}px` } as CSSProperties}>
+        <span className={styles.disc} aria-hidden="true" />
+        {items.map((item, i) => {
+          const angle = (i / items.length) * 2 * Math.PI - Math.PI / 2;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              aria-label={item.label}
+              aria-current={item.active || undefined}
+              className={`${styles.item} pressable${item.active ? ` ${styles.active}` : ""}`}
+              style={{ "--x": `${Math.cos(angle) * RADIUS}px`, "--y": `${Math.sin(angle) * RADIUS}px`, "--i": i } as CSSProperties}
+              onClick={item.onSelect}
+            >
+              {item.content}
+              {item.badge ? <i className={styles.badge}>{item.badge}</i> : null}
+            </button>
+          );
+        })}
+        <button type="button" className={`${styles.center} pressable`} aria-label="Close quick menu" onClick={close}>
+          <X strokeWidth={2.2} />
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -221,6 +222,9 @@ export function SettingsPanel({
         </nav>
 
         <div className="nl-st-content">
+          <Link className="flex items-center justify-between gap-3 rounded-xl border border-[color:var(--border)] bg-[color:var(--surface)] px-4 py-3 text-sm font-medium lg:hidden" href="/quant-lab/swing-trend" prefetch={false}>
+            Quant Lab · Swing Trend Engine <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+          </Link>
           <RiskWorkspace initialPolicy={initialPolicy} />
 
           {/* ------------------------------------------------ desktop cards */}

@@ -70,7 +70,7 @@ const h4 = idx.H4;
 for (let i = 0; i < h4.candles.length; i += 1) if (h4.closeTimes[i]! >= START) decisionTimes.push(h4.closeTimes[i]!);
 
 const rows: Row[] = [];
-interface SetupEvent { t: number; kind: "PULLBACK" | "CONTINUATION"; mirror: boolean; setup: TradeSetup }
+interface SetupEvent { t: number; kind: string; mirror: boolean; setup: TradeSetup }
 const setupEvents: SetupEvent[] = [];
 const started = Date.now();
 for (const t of decisionTimes) {
@@ -99,8 +99,7 @@ for (const t of decisionTimes) {
   if (natural.side) {
     const mirror = generateSetups({ result: r, m15: candles.M15, spread: spreadNow, forceSide: natural.side === "long" ? "short" : "long" });
     for (const [read, isMirror] of [[natural, false], [mirror, true]] as const) {
-      if (read.pullback) setupEvents.push({ t, kind: "PULLBACK", mirror: isMirror, setup: read.pullback });
-      if (read.continuation) setupEvents.push({ t, kind: "CONTINUATION", mirror: isMirror, setup: read.continuation });
+      for (const s of read.entries) setupEvents.push({ t, kind: `${s.kind}_${s.reach}`, mirror: isMirror, setup: s });
     }
   }
   rows.push({
@@ -260,26 +259,30 @@ console.log("by year", JSON.stringify(summary.byYear, (_k, v) => (typeof v === "
 const ACTIVE = new Set(["WAITING_FOR_PULLBACK", "WAITING_FOR_BREAKOUT", "WAITING_FOR_CONFIRMATION", "ENTRY_CONFIRMED"]);
 const setupResults: Record<string, Record<string, unknown>> = {};
 console.log("\n=== SETUP REPLAY (TP1 / TP2, 24h order life, 5d max hold) ===");
-for (const kind of ["PULLBACK", "CONTINUATION"] as const) {
+for (const stopMode of ["none"] as const) {
+console.log(`-- stop mode: ${stopMode}`);
+for (const kind of ["PULLBACK_NEAR", "PULLBACK_FAR", "CONTINUATION_NEAR", "CONTINUATION_FAR"] as const) {
   for (const mirror of [false, true]) {
     for (const target of ["tp1", "tp2"] as const) {
       const bySplit: Record<string, OrderOutcome[]> = { train: [], validation: [], test: [], all: [] };
       let freeAt = -Infinity;
       for (const e of setupEvents) {
         if (e.kind !== kind || e.mirror !== mirror || e.t < freeAt || !ACTIVE.has(e.setup.status)) continue;
-        const out = simulateOrder(ba, e.t, { side: e.setup.side, orderType: e.setup.orderType, entry: e.setup.entry, stop: e.setup.stop, target: e.setup[target] }, { expiryH: 24, maxHoldH: 120, pipSize: PIP, slippagePips: SLIP });
+        const out = simulateOrder(ba, e.t, { side: e.setup.side, orderType: e.setup.orderType, entry: e.setup.entry, stop: e.setup.stop, target: e.setup[target] }, { expiryH: 24, maxHoldH: 120, pipSize: PIP, slippagePips: SLIP, stopMode });
         if (!out) continue;
         freeAt = out.endT;
         const split = SPLITS.find((sp) => e.t >= sp.from && e.t < sp.to)!;
         bySplit[split.name]!.push(out);
         bySplit.all!.push(out);
       }
-      const name = `${kind.toLowerCase()}${mirror ? " MIRROR" : ""} ${target}`;
+      const name = `${stopMode} ${kind.toLowerCase()}${mirror ? " MIRROR" : ""} ${target}`;
       setupResults[name] = Object.fromEntries(Object.entries(bySplit).map(([k, v]) => [k, setupStats(v)]));
-      const f = (st: ReturnType<typeof setupStats>) => `fills ${String(st.fills).padStart(4)} win ${(st.winRate * 100).toFixed(1)}% avg ${st.avgR.toFixed(3)}R PF ${st.profitFactor.toFixed(2)}`;
-      console.log(`${name.padEnd(28)} | train ${f(setupStats(bySplit.train!))} | val ${f(setupStats(bySplit.validation!))} | test ${f(setupStats(bySplit.test!))} | all ${f(setupStats(bySplit.all!))}`);
+      const f = (st: ReturnType<typeof setupStats>) => `n ${String(st.fills).padStart(4)} fill ${(st.fillRate * 100).toFixed(0)}% win ${(st.winRate * 100).toFixed(1)}% ${st.avgPips.toFixed(1).padStart(5)}p ${st.avgR.toFixed(2)}R PF ${st.profitFactor.toFixed(2)}`;
+      const all = setupStats(bySplit.all!);
+      console.log(`${name.padEnd(30)} | train ${f(setupStats(bySplit.train!))} | val ${f(setupStats(bySplit.validation!))} | test ${f(setupStats(bySplit.test!))} | all ${f(all)} | avg loss ${all.avgLossPips.toFixed(0)}p, open loss p50 ${all.maeP50.toFixed(0)} p90 ${all.maeP90.toFixed(0)} max ${all.maeMax.toFixed(0)}p, DD ${all.maxDrawdownPips.toFixed(0)}p`);
     }
   }
+}
 }
 summary.setupReplay = setupResults;
 fs.writeFileSync(`${OUT}/summary.json`, JSON.stringify(summary, null, 2));

@@ -155,7 +155,34 @@ export const MARKET_CONTROL_VALIDATION = {
  * 0.2 pip slippage, 24h order life, 5-day max hold, stop assumed first when both
  * are hit in one 15m bar). Source: api-server/research-v2/market-control-v1/summary.json.
  */
+/**
+ * Audited no-stop replay (backtest-swing.mts), EUR/USD 2020–2026, bid/ask,
+ * 0.2 pip slippage a side, 0.5 pip financing per night (Wednesday x3), stop
+ * first when a bar touches both, no target on the fill bar. Each trade closes
+ * at its target or after 5 days. Denominators: fillRate = orders placed;
+ * targetRate, profitRate and averages = filled trades.
+ */
 export const SETUP_RECORD = {
-  PULLBACK: { target: "TP1", trades: 910, winRate: 0.408, avgR: -0.086, testAvgR: -0.108, verdict: "Loses after spread" },
-  CONTINUATION: { target: "TP2", trades: 264, winRate: 0.379, avgR: 0.082, testAvgR: 0.204, verdict: "Small positive, not proven" },
+  PULLBACK_NEAR: { target: "TP1", trades: 1295, fillRate: 0.81, targetRate: 0.87, profitRate: 0.876, avgPips: -0.2, avgWinPips: 12, avgLossPips: -89, worstLossPips: -340, worstOpenPips: -363, label: "No edge" },
+  PULLBACK_FAR: { target: "TP1", trades: 469, fillRate: 0.31, targetRate: 0.9, profitRate: 0.902, avgPips: 0.5, avgWinPips: 10, avgLossPips: -89, worstLossPips: -241, worstOpenPips: -329, label: "No edge" },
+  CONTINUATION_NEAR: { target: "TP2", trades: 505, fillRate: 0.83, targetRate: 0.37, profitRate: 0.58, avgPips: 0.3, avgWinPips: 56, avgLossPips: -77, worstLossPips: -388, worstOpenPips: -412, label: "No edge" },
+  CONTINUATION_FAR: { target: "TP2", trades: 360, fillRate: 0.5, targetRate: 0.31, profitRate: 0.539, avgPips: 0.0, avgWinPips: 62, avgLossPips: -73, worstLossPips: -315, worstOpenPips: -369, label: "No edge" },
+} as const;
+export const MAX_HOLD_DAYS = 5;
+
+/**
+ * v2.1 swing setups (always four: pullback close/far, continuation close/far),
+ * replayed with backtest-swing.mts (EUR/USD 2020–2026, bid/ask, confirmation
+ * entry, half off at TP1 then break-even stop to TP2, hard stop, 120h max hold,
+ * 0.5 pip financing a night). Setups the rules flag as weak did about the same
+ * as clean ones, so one record per setup. Continuation far almost never passes
+ * the confirmation step (3 fills), so its record is the resting stop order.
+ * See research-v2/market-control-swing-v2/REPORT.md. Denominators: fillRate =
+ * orders placed; every other rate and average = filled trades.
+ */
+export const SWING_RECORD = {
+  PULLBACK_NEAR: { trades: 523, fillRate: 0.26, tp1Rate: 0.22, tp2Rate: 0.1, stopRate: 0.78, avgPips: -3.8, avgR: -0.26, avgWinPips: 41, avgLossPips: -17, worstLossPips: -60, label: "Losing", entry: "confirm" },
+  PULLBACK_FAR: { trades: 117, fillRate: 0.06, tp1Rate: 0.22, tp2Rate: 0.09, stopRate: 0.77, avgPips: -4.9, avgR: -0.35, avgWinPips: 37, avgLossPips: -18, worstLossPips: -61, label: "Losing", entry: "confirm" },
+  CONTINUATION_NEAR: { trades: 212, fillRate: 0.03, tp1Rate: 0.32, tp2Rate: 0.14, stopRate: 0.67, avgPips: -1.7, avgR: -0.02, avgWinPips: 43, avgLossPips: -24, worstLossPips: -63, label: "Losing", entry: "confirm" },
+  CONTINUATION_FAR: { trades: 292, fillRate: 0.16, tp1Rate: 0.42, tp2Rate: 0.14, stopRate: 0.58, avgPips: -4.5, avgR: -0.16, avgWinPips: 30, avgLossPips: -30, worstLossPips: -72, label: "Losing", entry: "resting" },
 } as const;

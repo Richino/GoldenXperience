@@ -131,6 +131,7 @@ import type { StrategySetup } from "@/lib/strategy/types";
 import type { PaperTradingAvailability } from "@/lib/strategy/strategy-engine";
 import type { WatchlistStatusInput } from "@/lib/watchlist-status";
 import type { MarketPriceTick } from "@/types/market-stream";
+import { ChartQuickRing } from "@/components/charts/chart-quick-ring";
 import type { BinaryPrediction } from "@/types/binary";
 import type { PendingManualEntry } from "@/types/pending-entry";
 import type {
@@ -2677,6 +2678,7 @@ export function SignalWorkspace({
   const [fullscreen, setFullscreen] = useState(false);
   // Phone tray for the less-used chart tools (range, type, replay, refresh).
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   // Android pins the action area over the chart's reserved slot. The SL / TP
   // editor is taller than that slot and changes height (warning, error), so
   // publish its measured height for the CSS reservation.
@@ -5231,39 +5233,8 @@ export function SignalWorkspace({
               bid={quote?.instrument === instrument ? quote.bid : null}
               ask={quote?.instrument === instrument ? quote.ask : null}
             /> : null}
-            {/* Timeframes and everyday tools stay visible; More opens a sheet. */}
-            <div className="gx-mobile-chart-controls">
-              <div className="gx-mobile-timeframes">
-                <SegmentControl
-                  ariaLabel="Chart timeframe"
-                  options={MOBILE_CHART_TIMEFRAMES}
-                  labels={CHART_TIMEFRAME_LABELS}
-                  value={timeframe}
-                  onChange={selectTimeframe}
-                />
-              </div>
-              <div className="gx-mobile-chart-toolbar gx-mobile-chart-quick">
-                <IndicatorSheet enabled={enabledIndicators} onChange={setEnabledIndicators} />
-                <FullscreenToggle
-                  className="gx-mobile-tool-button"
-                  fullscreen={fullscreen}
-                  onToggle={() => setFullscreen((open) => !open)}
-                />
-                <button
-                  type="button"
-                  className={`gx-mobile-tool-button pressable${mobileToolsOpen || replayActive ? " is-open" : ""}`}
-                  onClick={(event) => {
-                    event.currentTarget.blur();
-                    setMobileToolsOpen((open) => !open);
-                  }}
-                  aria-expanded={mobileToolsOpen}
-                  aria-haspopup="dialog"
-                  aria-label="More chart tools"
-                >
-                  <Ellipsis className="size-3.5" strokeWidth={2} />
-                </button>
-              </div>
-            </div>
+            {/* Timeframes and tools live in the chart's tap ring; the indicator sheet stays mounted for it. */}
+            <IndicatorSheet enabled={enabledIndicators} onChange={setEnabledIndicators} open={indicatorsOpen} onOpenChange={setIndicatorsOpen} hideTrigger />
             <ChartToolsSheet
               open={mobileToolsOpen}
               onClose={() => setMobileToolsOpen(false)}
@@ -5307,6 +5278,19 @@ export function SignalWorkspace({
                 {priceStats.changeLabel}
               </span>
             </div>
+            {/* Tap the chart for a ring of timeframes and tools around your finger. */}
+            <ChartQuickRing
+              containerRef={mobileChartShellRef}
+              timeframes={CHART_TIMEFRAMES}
+              labels={CHART_TIMEFRAME_LABELS}
+              timeframe={timeframe}
+              onTimeframe={selectTimeframe}
+              indicatorCount={enabledIndicators.length}
+              onIndicators={() => setIndicatorsOpen(true)}
+              fullscreen={fullscreen}
+              onFullscreen={() => setFullscreen((open) => !open)}
+              onMore={() => setMobileToolsOpen(true)}
+            />
             <SetupChart
               absorptionAlertsEnabled={!replayActive}
               series={replaySeries}

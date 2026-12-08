@@ -225,14 +225,26 @@ export interface OrderPlan {
   side: "long" | "short";
   orderType: "BUY_LIMIT" | "SELL_LIMIT" | "BUY_STOP" | "SELL_STOP";
   entry: number;
+  /** The structural invalidation level. Used as a stop only when stopMode is "hard" or "close". */
   stop: number;
   target: number;
 }
 
+/**
+ * hard: a resting stop order at `stop`.
+ * close: no stop order; exit at the 15m close if it closes beyond `stop` (a mental stop).
+ * none: no stop at all; exit at the target or when the hold time runs out.
+ */
+export type StopMode = "hard" | "close" | "none";
+
 export interface OrderOutcome {
   filled: boolean;
-  /** Result in R of the planned risk |entry - stop|, after spread and slippage. */
+  /** Result in units of |entry - stop| (the structural risk), after spread and slippage. */
   r: number;
+  /** Result in pips after spread and slippage. */
+  pips: number;
+  /** Worst open loss while the trade was on, in pips (>= 0). */
+  maePips: number;
   exit: "target" | "stop" | "timeout" | "expired";
   /** When the order filled or expired (ms). */
   endT: number;
@@ -240,10 +252,16 @@ export interface OrderOutcome {
 
 /**
  * Pending order on executable prices from the next M15 bar after `t`.
- * Buys fill and exit on the ask/bid as a broker would. If the stop and the
+ * Buys fill and exit on the ask/bid as a broker would. If a hard stop and the
  * target are both touched inside one bar, the stop is assumed first.
  */
-export function simulateOrder(ba: BidAskSeries, t: number, plan: OrderPlan, opts: { expiryH: number; maxHoldH: number; pipSize: number; slippagePips: number }): OrderOutcome | null {
+export function simulateOrder(
+  ba: BidAskSeries,
+  t: number,
+  plan: OrderPlan,
+  opts: { expiryH: number; maxHoldH: number; pipSize: number; slippagePips: number; stopMode?: StopMode },
+): OrderOutcome | null {
+  const mode = opts.stopMode ?? "hard";
   const start = ba.firstAtOrAfter(t);
   if (start >= ba.rows.length) return null;
   const long = plan.side === "long";
@@ -256,7 +274,7 @@ export function simulateOrder(ba: BidAskSeries, t: number, plan: OrderPlan, opts
   let i = start;
   for (; i < ba.rows.length; i += 1) {
     const r = ba.rows[i]!;
-    if (r[0] >= expiry) return { filled: false, r: 0, exit: "expired", endT: r[0] };
+    if (r[0] >= expiry) return { filled: false, r: 0, pips: 0, maePips: 0, exit: "expired", endT: r[0] };
     const [, bo, bh, bl, , ao, ah, al] = r;
     if (plan.orderType === "BUY_LIMIT" && al <= plan.entry) fill = Math.min(plan.entry, ao);
     else if (plan.orderType === "BUY_STOP" && ah >= plan.entry) fill = Math.max(plan.entry, ao) + slip;
@@ -269,23 +287,24 @@ export function simulateOrder(ba: BidAskSeries, t: number, plan: OrderPlan, opts
   }
   if (!Number.isFinite(fill)) return null;
   const until = fillT + opts.maxHoldH * 3_600_000;
+  let worst = 0;
+  const done = (px: number, exit: OrderOutcome["exit"], endT: number): OrderOutcome => {
+    const move = long ? px - fill : fill - px;
+    return { filled: true, r: move / risk, pips: move / opts.pipSize, maePips: worst / opts.pipSize, exit, endT };
+  };
   for (let k = i; k < ba.rows.length; k += 1) {
     const r = ba.rows[k]!;
     const [, bo, bh, bl, bc, ao, ah, al, ac] = r;
-    const stopHit = long ? bl <= plan.stop : ah >= plan.stop;
-    const targetHit = long ? bh >= plan.target : al <= plan.target;
-    if (stopHit) {
+    // Open loss is marked on the side the trade would close on.
+    worst = Math.max(worst, long ? fill - bl : ah - fill);
+    if (mode === "hard" && (long ? bl <= plan.stop : ah >= plan.stop)) {
       // A bar that opens beyond the stop (gap) fills at its open, not the stop.
       const px = long ? Math.min(plan.stop, k > i ? bo : plan.stop) - slip : Math.max(plan.stop, k > i ? ao : plan.stop) + slip;
-      return { filled: true, r: (long ? px - fill : fill - px) / risk, exit: "stop", endT: r[0] };
+      return done(px, "stop", r[0]);
     }
-    if (targetHit) {
-      return { filled: true, r: (long ? plan.target - fill : fill - plan.target) / risk, exit: "target", endT: r[0] };
-    }
-    if (r[0] + 15 * 60_000 >= until) {
-      const px = long ? bc - slip : ac + slip;
-      return { filled: true, r: ((long ? px - fill : fill - px) / risk), exit: "timeout", endT: r[0] };
-    }
+    if (long ? bh >= plan.target : al <= plan.target) return done(plan.target, "target", r[0]);
+    if (mode === "close" && (long ? bc < plan.stop : ac > plan.stop)) return done(long ? bc - slip : ac + slip, "stop", r[0]);
+    if (r[0] + 15 * 60_000 >= until) return done(long ? bc - slip : ac + slip, "timeout", r[0]);
   }
   return null;
 }
@@ -299,31 +318,57 @@ export interface SetupStats {
   profitFactor: number;
   totalR: number;
   maxDrawdownR: number;
+  avgPips: number;
+  totalPips: number;
+  maxDrawdownPips: number;
+  /** Median, 90th percentile and worst open loss per trade, in pips. */
+  maeP50: number;
+  maeP90: number;
+  maeMax: number;
+  /** Average loss of the losing trades, in pips. */
+  avgLossPips: number;
 }
+
+const quantile = (sorted: number[], q: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]! : 0);
 
 export function setupStats(outcomes: OrderOutcome[]): SetupStats {
   const filled = outcomes.filter((o) => o.filled);
   const rs = filled.map((o) => o.r);
-  const win = rs.filter((r) => r > 0);
-  const lossSum = -rs.filter((r) => r <= 0).reduce((a, b) => a + b, 0);
-  const winSum = win.reduce((a, b) => a + b, 0);
-  let eq = 0;
-  let peak = 0;
-  let dd = 0;
-  for (const r of rs) {
-    eq += r;
-    peak = Math.max(peak, eq);
-    dd = Math.max(dd, peak - eq);
-  }
+  const pips = filled.map((o) => o.pips);
+  const winSum = pips.filter((p) => p > 0).reduce((a, b) => a + b, 0);
+  const losses = pips.filter((p) => p <= 0);
+  const lossSum = -losses.reduce((a, b) => a + b, 0);
+  const drawdown = (xs: number[]) => {
+    let eq = 0;
+    let peak = 0;
+    let dd = 0;
+    for (const x of xs) {
+      eq += x;
+      peak = Math.max(peak, eq);
+      dd = Math.max(dd, peak - eq);
+    }
+    return { eq, dd };
+  };
+  const rd = drawdown(rs);
+  const pd = drawdown(pips);
+  const mae = filled.map((o) => o.maePips).sort((a, b) => a - b);
+  const n = filled.length;
   return {
     orders: outcomes.length,
-    fills: filled.length,
-    fillRate: outcomes.length ? filled.length / outcomes.length : 0,
-    winRate: rs.length ? win.length / rs.length : 0,
-    avgR: rs.length ? eq / rs.length : 0,
+    fills: n,
+    fillRate: outcomes.length ? n / outcomes.length : 0,
+    winRate: n ? pips.filter((p) => p > 0).length / n : 0,
+    avgR: n ? rd.eq / n : 0,
     profitFactor: lossSum > 0 ? winSum / lossSum : winSum > 0 ? Infinity : 0,
-    totalR: eq,
-    maxDrawdownR: dd,
+    totalR: rd.eq,
+    maxDrawdownR: rd.dd,
+    avgPips: n ? pd.eq / n : 0,
+    totalPips: pd.eq,
+    maxDrawdownPips: pd.dd,
+    maeP50: quantile(mae, 0.5),
+    maeP90: quantile(mae, 0.9),
+    maeMax: mae.at(-1) ?? 0,
+    avgLossPips: losses.length ? -lossSum / losses.length : 0,
   };
 }
 

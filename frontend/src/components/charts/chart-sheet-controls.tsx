@@ -272,11 +272,24 @@ export function ChartTypeSheet({
 export function IndicatorSheet({
   enabled,
   onChange,
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   enabled: ChartIndicator[];
   onChange: (next: ChartIndicator[]) => void;
+  /** Optional outside control, e.g. opening the sheet from the chart's quick ring. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Render only the sheet, for when something else (the quick ring) opens it. */
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
 
   function toggle(indicator: ChartIndicator) {
     onChange(
@@ -288,7 +301,7 @@ export function IndicatorSheet({
 
   return (
     <>
-      <SheetTrigger
+      {hideTrigger ? null : <SheetTrigger
         iconOnly
         label="Indicators"
         open={open}
@@ -297,7 +310,7 @@ export function IndicatorSheet({
         active={enabled.length > 0}
         badge={enabled.length}
         icon={<SlidersHorizontal className="size-4 shrink-0" strokeWidth={2} />}
-      />
+      />}
       <MobileSheet
         open={open}
         onClose={() => setOpen(false)}

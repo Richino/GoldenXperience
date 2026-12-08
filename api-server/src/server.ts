@@ -70,6 +70,8 @@ import { collectBreakoutConfidenceV1Cycle } from "./breakout-confidence-v1-colle
 import { createManualTradeProposal } from "./manual-analysis.js";
 import { explainAnalysis } from "./analyze-explain.js";
 import { MarketControlService } from "./market-control-service.js";
+import { ZoneHistoryService } from "./zone-history-service.js";
+import { intradayTrendConditions, swingTrendConditions } from "./quant-intraday-trend.js";
 import { parseExplanationFacts } from "../../frontend/src/lib/strategy/analyze-v2/explain.js";
 import { runTradeMonitor } from "./trade-monitor-service.js";
 import { acceptPullbackSignal, pullbackAutomationForUser, rejectPullbackSignal, runPullbackAutomations, setPullbackAutomation } from "./pullback-automation.js";
@@ -370,6 +372,12 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname.startsWith("/api/")) {
     const user = await requireOwner(request, response); if (!user) return;
+    if (url.pathname === "/api/quant-lab/intraday-trend" || url.pathname === "/api/quant-lab/swing-trend") {
+      if (request.method !== "GET") return json(request, response, { error: "Method not allowed." }, 405);
+      response.setHeader("Cache-Control", "no-store");
+      const conditions = url.pathname === "/api/quant-lab/swing-trend" ? swingTrendConditions : intradayTrendConditions;
+      return json(request, response, await conditions());
+    }
     if (url.pathname === "/api/technical-analyzer/analyze" || url.pathname === "/api/technical-analyzer/history") {
       const analyze = url.pathname.endsWith("/analyze");
       if (request.method !== (analyze ? "POST" : "GET")) return json(request, response, { error: "Method not allowed." }, 405);
@@ -507,6 +515,21 @@ async function handleApi(request: IncomingMessage, response: ServerResponse) {
     }
     if (url.pathname === "/api/watchlist" && request.method === "GET") {
       return json(request, response, { watchlist: await watchlistSnapshot() });
+    }
+    if (url.pathname === "/api/market-control/zone-history" && request.method === "GET") {
+      const p = url.searchParams;
+      const instrument = (p.get("instrument") || "").toUpperCase();
+      if (!isKnownInstrument(instrument)) return json(request, response, { error: `Unknown instrument "${instrument}".` }, 400);
+      const low = Number(p.get("low")), high = Number(p.get("high")), entry = Number(p.get("entry"));
+      const side = p.get("side"), approach = p.get("approach");
+      if (!(low > 0 && high >= low && entry > 0) || (side !== "long" && side !== "short") || (approach !== "below" && approach !== "above")) {
+        return json(request, response, { error: "Give low, high, entry, side (long|short) and approach (below|above)." }, 400);
+      }
+      try {
+        return json(request, response, await zoneHistoryService.read(instrument, { low, high, entry, side, approach }));
+      } catch (error) {
+        return json(request, response, { error: error instanceof Error ? error.message : "Zone history could not be read." }, 502);
+      }
     }
     if (url.pathname === "/api/market-control" && request.method === "GET") {
       const instrument = (url.searchParams.get("instrument") || "EUR_USD").toUpperCase();
@@ -1432,6 +1455,12 @@ const marketControl = new MarketControlService(
     return quote && quote.ask > quote.bid ? { bid: quote.bid, ask: quote.ask } : null;
   },
 );
+
+const zoneHistoryService = new ZoneHistoryService(async (instrument, granularity, count, to) => {
+  const result = await cachedCandles(instrument as MajorInstrument, granularity, count, to, "M");
+  if (result.status.state !== "connected") throw new Error(result.status.message || "Price history is unavailable.");
+  return result.data.candles;
+});
 
 const TRADABILITY_MAX_BATCH = 40;
 

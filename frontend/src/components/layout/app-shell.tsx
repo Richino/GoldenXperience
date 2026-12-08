@@ -8,6 +8,7 @@ import {
   CandlestickChart,
   BookOpen,
   ChartNoAxesCombined,
+  FlaskConical,
   House,
   Settings,
   type LucideIcon,
@@ -38,12 +39,14 @@ const navItems: NavItem[] = [
   { label: "Chart", href: "/chart", icon: CandlestickChart },
   { label: "Trades", href: "/journal", icon: BookOpen },
   { label: "Markets", href: "/watchlist", icon: ChartNoAxesCombined },
+  { label: "Quant Lab", href: "/quant-lab/swing-trend", icon: FlaskConical },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
 const mobilePrimaryHrefs = ["/", "/chart", "/journal", "/watchlist", "/settings"] as const;
 
 function isActive(pathname: string, href: string) {
+  if (href === "/quant-lab/swing-trend") return pathname.startsWith("/quant-lab/");
   if (href === "/settings") {
     return pathname.startsWith("/settings") || pathname.startsWith("/risk");
   }

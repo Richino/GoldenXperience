@@ -31,6 +31,7 @@ export function MobileSheet({
   resetPageScrollOnInputFocus = false,
   keyboardAvoiding = false,
   className,
+  footer,
   children,
 }: {
   open: boolean;
@@ -50,6 +51,8 @@ export function MobileSheet({
   /** Keep an input-focused drawer above the software keyboard. */
   keyboardAvoiding?: boolean;
   className?: string;
+  /** Pinned below the scrolling body (e.g. a Refresh button); never scrolls with the content. */
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   // `present` outlives `open` by the exit animation, so closing (X, backdrop,
@@ -58,12 +61,12 @@ export function MobileSheet({
   if (open && !present) setPresent(true);
   // Parents often clear the selected item on close. Keep the last open
   // content through the exit, so the drawer does not collapse mid-animation.
-  const [lastContent, setLastContent] = useState({ title, eyebrow, headerAction, children });
+  const [lastContent, setLastContent] = useState({ title, eyebrow, headerAction, footer, children });
   if (open && (lastContent.title !== title || lastContent.eyebrow !== eyebrow
-    || lastContent.headerAction !== headerAction || lastContent.children !== children)) {
-    setLastContent({ title, eyebrow, headerAction, children });
+    || lastContent.headerAction !== headerAction || lastContent.footer !== footer || lastContent.children !== children)) {
+    setLastContent({ title, eyebrow, headerAction, footer, children });
   }
-  const content = open ? { title, eyebrow, headerAction, children } : lastContent;
+  const content = open ? { title, eyebrow, headerAction, footer, children } : lastContent;
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -395,6 +398,7 @@ export function MobileSheet({
         <div ref={bodyRef} className="mobile-sheet-body">
           {content.children}
         </div>
+        {content.footer ? <div className="mobile-sheet-footer">{content.footer}</div> : null}
       </div>
     </>,
     document.body,

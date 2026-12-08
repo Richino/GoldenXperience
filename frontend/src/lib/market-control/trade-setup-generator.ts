@@ -20,8 +20,17 @@ export type SetupStatus =
 
 export type Side = "long" | "short";
 
+export type SetupKind = "PULLBACK" | "CONTINUATION";
+/** NEAR: the closest level or swing to price. FAR: a stronger or later one further out. */
+export type SetupReach = "NEAR" | "FAR";
+
 export interface TradeSetup {
-  kind: "PULLBACK" | "CONTINUATION";
+  kind: SetupKind;
+  reach: SetupReach;
+  /** Distance from the current price to the entry, in price units. */
+  distance: number;
+  /** The chart level the setup is built on: the pullback level or the swing to break. */
+  level: number;
   side: Side;
   orderType: "BUY_LIMIT" | "SELL_LIMIT" | "BUY_STOP" | "SELL_STOP";
   entry: number;
@@ -35,6 +44,8 @@ export interface TradeSetup {
   status: SetupStatus;
   /** What is still needed before entering. */
   confirmation: string;
+  /** Something that makes the setup weaker without cancelling it. */
+  warning: string | null;
   invalidation: string;
   basis: string;
 }
@@ -42,8 +53,8 @@ export interface TradeSetup {
 export interface SetupRead {
   side: Side | null;
   reason: string;
-  pullback: TradeSetup | null;
-  continuation: TradeSetup | null;
+  /** Up to four: pullback near/far, continuation near/far. */
+  entries: TradeSetup[];
 }
 
 const LEVEL_TFS: Timeframe[] = ["H4", "H1"];
@@ -71,7 +82,7 @@ export function generateSetups(args: {
   const h1 = result.timeframes.H1;
   const price = m15.at(-1)?.close;
   if (!h4 || !h1 || price === undefined || !(h1.atr > 0) || !(h4.atr > 0)) {
-    return { side: null, reason: "Not enough closed candles to read structure.", pullback: null, continuation: null };
+    return { side: null, reason: "Not enough closed candles to read structure.", entries: [] };
   }
 
   let side: Side | null = args.forceSide ?? null;
@@ -81,7 +92,7 @@ export function generateSetups(args: {
     else if (bias === "bearish" && result.buyerControl <= 50) side = "short";
   }
   if (!side) {
-    return { side: null, reason: "Daily and 4-hour charts do not agree on a side, so there is no setup.", pullback: null, continuation: null };
+    return { side: null, reason: "Daily and 4-hour charts do not agree on a side, so there is no setup.", entries: [] };
   }
 
   const d = dirOf(side);
@@ -125,10 +136,15 @@ export function generateSetups(args: {
   const blocked = result.risk.suppressEntries ? `Conditions: ${result.risk.flags[0] ?? "abnormal market"}` : null;
   const word = side === "long" ? "buy" : "sell";
 
-  // ---------- Pullback ----------
-  let pullback: TradeSetup | null = null;
-  const pick = behind[0]?.l;
-  if (pick) {
+  const pip = 10 ** -(dg - 1);
+  const entries: TradeSetup[] = [];
+
+  const tfName: Record<Timeframe, string> = { D1: "daily", H4: "4-hour", H1: "1-hour", M15: "15-min" };
+  // ---------- Pullback: near = closest level behind price, far = the strongest one further back ----------
+  const byDistance = [...behind].sort((x, y) => Math.abs(price - x.l.price) - Math.abs(price - y.l.price));
+  const nearLevel = byDistance[0]?.l;
+  const farLevel = nearLevel ? behind.find((x) => (nearLevel.price - x.l.price) * d >= 0.75 * a1)?.l : undefined;
+  const pullback = (pick: (typeof levels)[number], reach: SetupReach): TradeSetup => {
     const half = 0.15 * a1;
     const zone = { low: pick.price - half, high: pick.price + half };
     const entry = side === "long" ? zone.high : zone.low;
@@ -136,7 +152,8 @@ export function generateSetups(args: {
     const { tp1, tp2 } = targets(entry, stop);
     let status: SetupStatus;
     let confirmation: string;
-    if ((price - stop) * d <= 0) {
+    const closedThrough = (last.close - stop) * d < 0;
+    if (closedThrough) {
       status = "INVALIDATED";
       confirmation = "Price closed through the zone; wait for structure to rebuild.";
     } else if ((price - entry) * d > 0.1 * a1) {
@@ -153,8 +170,11 @@ export function generateSetups(args: {
       status = "NO_TRADE";
       confirmation = blocked;
     }
-    pullback = {
+    return {
       kind: "PULLBACK",
+      reach,
+      distance: Math.abs(price - entry),
+      level: pick.price,
       side,
       orderType: side === "long" ? "BUY_LIMIT" : "SELL_LIMIT",
       entry,
@@ -166,49 +186,56 @@ export function generateSetups(args: {
       rr2: rr(entry, stop, tp2),
       status,
       confirmation,
+      warning: null,
       invalidation: `A close ${side === "long" ? "below" : "above"} ${stop.toFixed(dg)} breaks the zone.`,
-      basis: `${pick.tf} ${pick.kind}${pick.flipped ? " (broken level, retest)" : ""} · ${pick.touches} touches · ${pick.sources.join(", ")}`,
+      basis: `${tfName[pick.tf]} ${pick.kind}${pick.flipped ? " (an old level price broke through)" : ""}, touched ${pick.touches} times`,
     };
-  }
+  };
+  if (nearLevel) entries.push(pullback(nearLevel, "NEAR"));
+  if (farLevel) entries.push(pullback(farLevel, "FAR"));
 
-  // ---------- Continuation ----------
-  let continuation: TradeSetup | null = null;
-  const swingsAhead = (side === "long" ? h1.structure.swingHighs : h1.structure.swingLows).filter((s) => (s.price - price) * d > 0).slice(-6);
-  // The most recent confirmed swing beyond price is the level a breakout must clear.
-  const trigger = swingsAhead.at(-1)?.price;
+  // ---------- Continuation: near = closest 15m/1h swing beyond price, far = the next 1h/4h swing past it ----------
+  const beyond = (list: { price: number }[], tf: Timeframe) => list.filter((x) => (x.price - price) * d > 0.1 * a1).map((x) => ({ price: x.price, tf }));
+  const pickSwings = (st: { swingHighs: { price: number }[]; swingLows: { price: number }[] }) => (side === "long" ? st.swingHighs : st.swingLows).slice(-8);
+  const nearSwing = [...beyond(pickSwings(m15Structure), "M15"), ...beyond(pickSwings(h1.structure), "H1")]
+    .sort((x, y) => (x.price - y.price) * d)[0];
+  const farSwing = nearSwing
+    ? [...beyond(pickSwings(h1.structure), "H1"), ...beyond(pickSwings(h4.structure), "H4")]
+      .filter((x) => (x.price - nearSwing.price) * d >= 0.75 * a1)
+      .sort((x, y) => (x.price - y.price) * d)[0]
+    : undefined;
   const protective = (side === "long" ? h1.structure.swingLows : h1.structure.swingHighs).filter((s) => (price - s.price) * d > 0).at(-1)?.price;
-  if (trigger !== undefined) {
-    const entry = trigger + d * (0.1 * a1 + spread / 2);
+
+  const continuation = (trigger: { price: number; tf: Timeframe }, reach: SetupReach): TradeSetup => {
+    const entry = trigger.price + d * (0.1 * a1 + spread / 2);
     let stop = protective !== undefined ? protective - d * 0.1 * a1 : entry - d * 1.5 * a1;
     if (Math.abs(entry - stop) > 2 * a4) stop = entry - d * 2 * a4;
     if (Math.abs(entry - stop) < 0.6 * a1) stop = entry - d * 0.6 * a1;
     const { tp1, tp2 } = targets(entry, stop);
     const wall = ahead(entry)[0];
     const risk = Math.abs(entry - stop);
+    const swingName = `the last ${tfName[trigger.tf]} swing ${side === "long" ? "high" : "low"}`;
+    const warning = wall && Math.abs(wall.price - entry) < 0.5 * risk
+      ? `Price may stall at ${wall.price.toFixed(dg)}, only ${(Math.abs(wall.price - entry) / pip).toFixed(0)} pips past your entry (${tfName[wall.tf]} ${wall.kind}).`
+      : null;
     let status: SetupStatus;
     let confirmation: string;
-    if (wall && Math.abs(wall.price - entry) < 0.5 * risk) {
-      status = "NO_TRADE";
-      confirmation = `${wall.tf} ${wall.kind} at ${wall.price.toFixed(dg)} is too close past the breakout.`;
-    } else if (result.regime.phase === "OVEREXTENDED" || (price - entry) * d > a1) {
+    if (result.regime.phase === "OVEREXTENDED") {
       status = "OVEREXTENDED";
-      confirmation = "Price is already far past the breakout; wait for a pullback instead.";
-    } else if ((price - trigger) * d <= 0) {
-      status = "WAITING_FOR_BREAKOUT";
-      confirmation = `Wait for a 15m close ${side === "long" ? "above" : "below"} ${trigger.toFixed(dg)} (the last 1h swing ${side === "long" ? "high" : "low"}).`;
-    } else if ((last.close - trigger) * d > 0 && (last.close - last.open) * d > 0) {
-      status = "ENTRY_CONFIRMED";
-      confirmation = `15m candle closed ${side === "long" ? "above" : "below"} the swing ${side === "long" ? "high" : "low"} with direction.`;
+      confirmation = "Price is already stretched; wait for a pullback instead.";
     } else {
-      status = "WAITING_FOR_CONFIRMATION";
-      confirmation = `Price is through the level; wait for a 15m close ${side === "long" ? "above" : "below"} it.`;
+      status = "WAITING_FOR_BREAKOUT";
+      confirmation = `Wait for a 15m close ${side === "long" ? "above" : "below"} ${trigger.price.toFixed(dg)} (${swingName}).`;
     }
     if (blocked && status !== "OVEREXTENDED") {
       status = "NO_TRADE";
       confirmation = blocked;
     }
-    continuation = {
+    return {
       kind: "CONTINUATION",
+      reach,
+      distance: Math.abs(entry - price),
+      level: trigger.price,
       side,
       orderType: side === "long" ? "BUY_STOP" : "SELL_STOP",
       entry,
@@ -220,11 +247,14 @@ export function generateSetups(args: {
       rr2: rr(entry, stop, tp2),
       status,
       confirmation,
+      warning,
       invalidation: `A close ${side === "long" ? "below" : "above"} ${stop.toFixed(dg)} (the last 1h swing ${side === "long" ? "low" : "high"}) ends the setup.`,
-      basis: `Break of the last 1h swing ${side === "long" ? "high" : "low"} at ${trigger.toFixed(dg)}`,
+      basis: `${swingName} at ${trigger.price.toFixed(dg)}`,
     };
-  }
+  };
+  if (nearSwing) entries.push(continuation(nearSwing, "NEAR"));
+  if (farSwing) entries.push(continuation(farSwing, "FAR"));
 
   const control = side === "long" ? `Buyers in control (${result.buyerControl.toFixed(0)}%)` : `Sellers in control (${result.sellerControl.toFixed(0)}%)`;
-  return { side, reason: `${control}: daily and 4-hour lean ${side === "long" ? "up" : "down"}, so setups ${word} with them.`, pullback, continuation };
+  return { side, reason: `${control}: daily and 4-hour lean ${side === "long" ? "up" : "down"}, so setups ${word} with them.`, entries };
 }

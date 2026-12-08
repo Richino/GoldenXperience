@@ -1312,10 +1312,13 @@ async function loadCandles(
   }
 }
 
-export async function getResearchCandles(instrument: MajorInstrument, granularity: string, count: number, options: { to?: string } = {}): Promise<ResearchCandle[]> {
+export async function getResearchCandles(instrument: MajorInstrument, granularity: string, count: number, options: { to?: string; from?: string; signal?: AbortSignal } = {}): Promise<ResearchCandle[]> {
   if (!getConfig()) throw new OandaRequestError("OANDA credentials are not configured.");
-  const params = new URLSearchParams({ price: "MBA", granularity, count: String(count) }); if (options.to) params.set("to", options.to);
-  const response = await requestOanda<OandaCandlesResponse>(`/v3/instruments/${instrument}/candles?${params}`);
+  const params = new URLSearchParams({ price: "MBA", granularity });
+  if (!(options.from && options.to)) params.set("count", String(count));
+  if (options.from) params.set("from", options.from);
+  if (options.to) params.set("to", options.to);
+  const response = await requestOanda<OandaCandlesResponse>(`/v3/instruments/${instrument}/candles?${params}`, { signal: options.signal });
   return response.candles.flatMap((c) => c.mid && c.bid && c.ask ? [{ time: c.time, volume: c.volume, complete: c.complete, mid: { open: Number(c.mid.o), high: Number(c.mid.h), low: Number(c.mid.l), close: Number(c.mid.c) }, bid: { open: Number(c.bid.o), high: Number(c.bid.h), low: Number(c.bid.l), close: Number(c.bid.c) }, ask: { open: Number(c.ask.o), high: Number(c.ask.h), low: Number(c.ask.l), close: Number(c.ask.c) } }] : []);
 }
 

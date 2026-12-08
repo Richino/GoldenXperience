@@ -8673,33 +8673,13 @@ html:is(.dark, :not(.dark)) body .gx-pair-trade-count {
 }
 
 /* ============================================================ CHART SIDE COLUMN FIT
-   The side column fits the chart's height with no visible scrollbar: the
-   Analyze and Trade health cards keep their size, and Upcoming news takes the
-   rest, its list scrolling inside the card and fading out at the bottom. The
-   column itself can still scroll (scrollbar hidden) when a long Analyze plan
-   needs the room. */
+   The side column fits the chart's height. Cards keep their natural height,
+   and the sidebar scrolls as a single column when content needs more room. */
 @media (min-width: 1024px) {
   html:is(.dark, :not(.dark)) body .nl-chart-side {
     scrollbar-width: none;
   }
   html:is(.dark, :not(.dark)) body .nl-chart-side::-webkit-scrollbar { display: none; }
-
-  html:is(.dark, :not(.dark)) body .nl-chart-side .nl-cside-card.nl-cnews {
-    flex: 1 1 0;
-    min-height: 196px;
-    overflow: hidden;
-  }
-  .nl-cnews .nl-news-list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: 22px;
-    scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
-  }
-  .nl-cnews .nl-news-list::-webkit-scrollbar { display: none; }
 }
 
 /* ============================================================ CHART SIDE COLUMN COMPACT
@@ -8740,7 +8720,6 @@ html:is(.dark, :not(.dark)) body .gx-pair-trade-count {
     border-radius: 11px;
   }
 
-  html:is(.dark, :not(.dark)) body .nl-chart-side .nl-cside-card.nl-cnews { min-height: 150px; }
   html:is(.dark, :not(.dark)) body .nl-chart-side .nl-cnews .nl-news-list {
     gap: 6px;
     margin: 0;
@@ -12130,7 +12109,6 @@ html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news
 html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-copy b { font-size: 12px; font-weight: 500; }
 html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews .nl-news-when b { font-size: 12px; }
 html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cnews > :is(.nl-cside-empty, .nl-cside-note) { margin: 14px 16px; }
-html:is(.dark, :not(.dark)) body .signals-view .nl-chart-side .nl-cside-card.nl-cnews { min-height: 0; }
 
 /* Trade health + Upcoming news, polished: the three stats as one white strip
    split by hairlines with the P/L leading, the no-stop warning as a chip, and

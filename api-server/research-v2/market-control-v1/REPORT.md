@@ -149,3 +149,43 @@ How the replay was run:
 - **Continuation:** reaching TP2 is slightly positive and beats its mirror by about 0.3R. But validation was negative and n = 264, so the t-statistic is about 1. It is not proven.
 - Both targets are reported, so showing TP2 on the card is a choice I made after seeing the results; keep that in mind when reading it.
 - The panel shows each setup's record next to it.
+
+## No-stop replay (2026-12-07)
+
+Same setups and fills as above. Three exit rules: **hard** stop, **close** (exit on a 15m close past the old stop), **none** (exit only at the target or after 5 days). EUR/USD 2020–2026, bid/ask, 0.2 pip slippage a side. Swap/financing on multi-day holds is **not** modelled.
+
+| Setup | Exit | n | Hit | Avg pips | PF | Train / Val / Test pips | Avg loser | Worst open |
+|---|---|---|---|---|---|---|---|---|
+| Pullback TP1 | hard | 910 | 40.8% | −0.7 | 0.86 | | −8p | 76p |
+| Pullback TP1 | close | 894 | 61.3% | +1.5 | 1.33 | | −12p | 76p |
+| Pullback TP1 | **none** | 756 | 92.9% | **+3.8** | 1.61 | +3.8 / +1.7 / +5.2 | **−88p** | **363p** |
+| Pullback TP1 mirror | none | 869 | 89.2% | +0.2 | 1.02 | 0.0 / +1.4 / −0.6 | −91p | 381p |
+| Continuation TP2 | none | 231 | 56.3% | +0.3 | 1.01 | −2.0 / +1.1 / +3.4 | −74p | 379p |
+
+Reading: removing the stop turns the pullback from a loser into a small winner in every split, and the mirror is flat, so the side matters. The shape is many ~6-pip wins against rare ~90-pip losers (p90 open loss 70p, worst 363p, max drawdown 578p). Continuation stays ≈ break-even. The card now shows entry, TP1/TP2 with pip distance, "No stop · closes at target or after 5 days", and this record.
+
+### Near-level breakouts: warning instead of skip (2026-12-07)
+
+The continuation used to be skipped when the next level past the breakout sat within half the old stop distance. It now trades with a warning. No-stop replay, TP2:
+
+| Group | n | Hit | Avg pips | PF |
+|---|---|---|---|---|
+| Clear breakouts only (old rule) | 231 | 56.3% | +0.3 | 1.01 |
+| Warned breakouts only | 389 | 56.3% | +3.7 | 1.12 |
+| All, one at a time (new rule) | 419 | 56.3% | **+6.1** | 1.20 |
+| All, mirror | 386 | 57.5% | −0.8 | 0.97 |
+
+New rule by split: train +5.0p, validation −3.7p, test +14.4p. Losers avg −70p, worst open −379p. The skip was hurting, but the continuation still lost in 2023–24 and is not proven. Only abnormal conditions (risk engine) still block a setup.
+
+## Four setups: near and far (2026-12-07)
+
+Each kind now has a NEAR and a FAR version. Pullback near = the closest H4/H1 level behind price; far = the strongest level at least 0.75 H1 ATR further back. Continuation near = the closest 15m/1h swing beyond price; far = the closest 1h/4h swing at least 0.75 H1 ATR past that. Near-level breakouts carry a warning and are traded. No-stop replay (target or 5 days), EUR/USD 2020–2026, 24h order life:
+
+| Setup | Target | Filled | n | Hit | Avg pips | Train / Val / Test | Mirror avg | Worst open |
+|---|---|---|---|---|---|---|---|---|
+| Pullback near | TP1 | 82% | 1381 | 88.8% | +1.3 | +1.5 / +3.0 / −0.1 | +0.2 | −363p |
+| Pullback far | TP1 | 31% | 482 | 92.9% | **+3.5** | +5.2 / +0.3 / +3.3 | +1.5 | −265p |
+| Continuation near | TP2 | 83% | 505 | 59.2% | +2.3 | +6.1 / −0.5 / −0.2 | +1.0 | −412p |
+| Continuation far | TP2 | 50% | 360 | 55.3% | +2.1 | +1.7 / +4.1 / +1.2 | −1.2 | −369p |
+
+Reading: the earlier single pullback (+3.8p) owed its result to the strongest level, which is now the far pullback. The near pullback is break-even and its mirror matches it. Continuations are small. The edge over the mirror is 1–3 pips at best, and losers still average 70–90 pips. The earlier continuation figure of +6.1p used a different trigger and no longer applies.

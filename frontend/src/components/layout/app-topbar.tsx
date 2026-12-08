@@ -20,6 +20,7 @@ const PAGE_LABELS: Array<{ prefix: string; label: string }> = [
   { prefix: "/journal", label: "Trades" },
   { prefix: "/watchlist", label: "Markets" },
   { prefix: "/research", label: "Performance" },
+  { prefix: "/quant-lab", label: "Quant Lab" },
   { prefix: "/risk", label: "More" },
   { prefix: "/settings", label: "Settings" },
 ];

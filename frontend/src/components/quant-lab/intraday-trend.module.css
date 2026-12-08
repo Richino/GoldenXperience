@@ -1,0 +1,61 @@
+.workspace {
+  display: grid;
+  gap: 18px;
+  color: var(--foreground);
+}
+.hero { padding: 12px 0 0; }
+.hero p, .summary > p, .note, .metadata { color: var(--muted-strong); font-size: .82rem; }
+.hero .kicker { color: var(--chart-up); font-weight: 700; letter-spacing: .04em; }
+.researchLink { display: inline-block; margin-top: 9px; color: var(--chart-up); font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
+.heroHeading { display: flex; align-items: center; gap: 12px 22px; flex-wrap: wrap; }
+.hero h1 { font-size: clamp(1.65rem, 4.7vw, 3.1rem); font-weight: 650; letter-spacing: -.055em; line-height: 1.15; margin: 5px 0 8px; }
+.fail, .positive, .neutral {
+  display: inline-flex; align-items: center; padding: 5px 10px; border-radius: 99px;
+  font-size: .72rem; font-weight: 650; white-space: nowrap; background: var(--surface-raised);
+}
+.fail { background: var(--danger-soft); color: color-mix(in srgb, var(--danger) 70%, var(--foreground)); }
+.positive { background: var(--success-soft); color: var(--chart-up); }
+.summary { display: grid; gap: 7px; }
+.cards, .breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.card, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 17px; min-width: 0; }
+.card { padding: 14px clamp(10px, 2vw, 19px); }
+.card h2, .card p { color: var(--muted-strong); font-size: .75rem; line-height: 1.3; }
+.card strong { display: block; font-family: var(--font-mono); font-size: clamp(1.1rem, 2.3vw, 1.55rem); letter-spacing: -.055em; margin: 5px 0 2px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.panel { padding: clamp(12px, 2vw, 21px); }
+.panel h2 { font-weight: 650; font-size: .98rem; letter-spacing: -.015em; }
+.panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.plot { height: 238px; min-width: 0; margin: 9px 0 0; }
+.conditions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin: 10px 0; }
+.conditions > div, .breakdown dl > div { border-top: 1px solid var(--border); padding: 5px 0; display: flex; gap: 4px; align-items: baseline; justify-content: space-between; }
+.conditions dt, .breakdown dt { color: var(--muted-strong); font-size: .71rem; }
+.conditions dd, .breakdown dd { white-space: nowrap; font: .73rem var(--font-mono); }
+.breakdown { margin-top: 9px; gap: 18px; }
+.breakdown h3 { font-size: .78rem; margin-bottom: 5px; font-weight: 600; }
+.note { margin: 5px 0; }
+.tableScroll { overflow-x: auto; margin-top: 10px; }
+.table, .heat { text-align: left; font-size: .76rem; width: 100%; border-collapse: collapse; min-width: 430px; }
+.table th, .table td { padding: 8px; border-bottom: 1px solid var(--border); }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.table td, .table thead th:not(:first-child) { text-align: right; }
+.table td, .heat td { font-family: var(--font-mono); white-space: nowrap; }
+.lossText { color: color-mix(in srgb, var(--danger) 65%, var(--foreground)); }
+.gainText { color: color-mix(in srgb, var(--chart-up) 75%, var(--foreground)); }
+.heat { border-collapse: separate; border-spacing: 3px; }
+.heat td, .heat th { padding: 6px; text-align: center; border-radius: 4px; }
+.heat th { font-size: .68rem; }
+.sensitivity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sensitivity .heat { min-width: 300px; }
+.details, .metadata details { margin-top: 10px; }
+.details summary, .metadata summary { cursor: pointer; color: var(--foreground); font-size: .78rem; }
+.metadata dd { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.metadata dl { margin-top: 6px; }
+@media (max-width: 960px) {
+  .pair, .sensitivity { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .workspace { gap: 12px; }
+  .cards, .breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .conditions > div { display: grid; }
+  .plot { height: 204px; }
+}

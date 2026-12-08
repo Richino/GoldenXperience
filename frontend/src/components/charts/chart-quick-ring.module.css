@@ -1,0 +1,31 @@
+/* Quick ring over the mobile chart. Positioned inside the chart shell (relative). */
+.layer { position: absolute; inset: 0; z-index: 30; background: radial-gradient(circle at var(--cx, 50%) var(--cy, 50%), transparent 0, color-mix(in srgb, var(--background) var(--ring-scrim, 35%), transparent) 70%); animation: ringFade 160ms ease-out; touch-action: none; }
+.ring { position: absolute; width: 0; height: 0; }
+.disc { position: absolute; left: calc(var(--ring-r) * -1 - var(--ring-item) / 2 - 6px); top: calc(var(--ring-r) * -1 - var(--ring-item) / 2 - 6px); width: calc(var(--ring-r) * 2 + var(--ring-item) + 12px); height: calc(var(--ring-r) * 2 + var(--ring-item) + 12px); border-radius: 50%; background: color-mix(in srgb, var(--surface) var(--ring-opacity, 72%), transparent); border: 1px solid var(--ring-border, var(--border)); box-shadow: 0 12px 40px var(--ring-shadow, color-mix(in srgb, var(--foreground) 18%, transparent)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: ringGrow 220ms cubic-bezier(.2, .9, .3, 1.2); }
+.item, .center { position: absolute; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--foreground); cursor: pointer; padding: 0; }
+.item { left: calc(var(--x) - var(--ring-item) / 2); top: calc(var(--y) - var(--ring-item) / 2); width: var(--ring-item); height: var(--ring-item); border-color: var(--ring-border, var(--border)); box-shadow: 0 2px 8px var(--ring-button-shadow, color-mix(in srgb, var(--foreground) 10%, transparent)); opacity: 0; transform: translate(calc(var(--x) * -1), calc(var(--y) * -1)) scale(.4); animation: ringItem 260ms cubic-bezier(.2, .9, .3, 1.25) forwards; animation-delay: calc(var(--i) * 18ms); }
+.item svg { width: 18px; height: 18px; }
+.tf { font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
+.active { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #0b0c0a); border-color: transparent; }
+.badge { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #0b0c0a); font-size: 10px; font-style: normal; font-weight: 700; line-height: 16px; text-align: center; }
+.center { left: -20px; top: -20px; width: 40px; height: 40px; background: var(--foreground); color: var(--surface); border-color: transparent; animation: ringGrow 200ms ease-out; }
+.center svg { width: 17px; height: 17px; }
+
+/* Both themes share the frosted disc, button shapes and inverse close control. */
+:global(.dark) .layer {
+  --ring-scrim: 26%;
+  --ring-opacity: 88%;
+  --ring-border: var(--border-strong);
+  --ring-shadow: rgb(0 0 0 / 52%);
+  --ring-button-shadow: rgb(0 0 0 / 26%);
+}
+
+:global(.dark) .item:focus-visible,
+:global(.dark) .center:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 3px;
+}
+@keyframes ringFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ringGrow { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
+@keyframes ringItem { to { opacity: 1; transform: translate(0, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .layer, .disc, .center { animation: none; } .item { animation: none; opacity: 1; transform: none; } }

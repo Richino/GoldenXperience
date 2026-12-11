@@ -108,29 +108,29 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border);
-  background: var(--surface-muted);
+  background: transparent;
 }
-.refreshStatus { display: grid; gap: 3px; min-width: 0; color: var(--muted-strong); font-size: 11px; line-height: 1.2; }
-.refreshStatus time, .refreshTimeEmpty { color: var(--foreground); font-size: 13px; font-weight: 600; }
+.refreshStatus { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.2; }
+.refreshStatus time, .refreshTimeEmpty { color: var(--muted-strong); font-size: 12px; font-weight: 500; }
 .refresh {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-height: 44px;
-  min-width: 116px;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--on-accent) 12%, transparent);
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: var(--accent-fill);
-  color: var(--on-accent);
+  background: var(--surface);
+  color: var(--foreground);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
+.refresh:hover:not(:disabled) { background: var(--surface-raised, var(--surface)); }
 .refresh:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .refresh:disabled { opacity: .6; cursor: default; }
 .refresh svg { width: 14px; height: 14px; }
@@ -185,9 +185,32 @@
 .tileTarget { background: color-mix(in srgb, var(--accent-fill, var(--accent)) 24%, var(--surface)); }
 .tileTarget b { color: var(--accent); }
 .tileStop { background: color-mix(in srgb, var(--chart-down) 9%, var(--surface)); }
-.refresh { border-color: color-mix(in srgb, var(--accent-fill, var(--accent)) 70%, var(--accent)); box-shadow: none; }
-:global(html.dark) .refresh { border-color: transparent; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-fill, var(--accent)) 30%, transparent); }
 :global(html.dark) .tileTarget { background: color-mix(in srgb, var(--accent-fill, var(--accent)) 10%, var(--surface)); }
+
+/* Setup cards sit on the same white as the sheet: a firmer edge and a soft lift separate them. */
+.setups { gap: 12px; }
+.setup { border-color: var(--border-strong); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent), 0 4px 14px color-mix(in srgb, var(--foreground) 5%, transparent); }
+/* The setup the strip headlines: first in the list, ringed in the accent and tagged. */
+.leadTag { justify-self: start; margin-bottom: 3px; padding: 2px 8px; border-radius: 999px; background: var(--accent-fill, var(--accent)); color: var(--on-accent); font-size: 10px; font-style: normal; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.lead.dim { opacity: 1; }
+
+/* Slim card: the header row is the fold toggle; open shows prices + warnings only. */
+.setupHead { grid-template-columns: auto 1fr auto auto; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.setupHead:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: 8px; }
+.setupTitle b { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.setupTitle small { line-height: 1.35; }
+.leadTag { justify-self: auto; margin: 0; padding: 1px 7px; font-size: 9.5px; }
+.foldIcon { width: 16px; height: 16px; color: var(--muted); transition: transform .15s ease; transform: rotate(90deg); }
+.folded .foldIcon { transform: none; }
+.folded { padding-block: 10px; }
+.priceTile { padding: 7px 10px; }
+.priceTile b { font-size: 15px; }
+.warnList { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.warnList li { position: relative; padding-left: 14px; font-size: 11.5px; line-height: 1.4; color: var(--muted-strong); }
+.warnList li::before { content: ""; position: absolute; left: 3px; top: 0.5em; width: 5px; height: 5px; border-radius: 50%; background: var(--pending); }
+.howTo .zoneBox { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) { .foldIcon { transition: none; } }
+:global(html.dark) .setup { box-shadow: none; }
 
 .rrLine { margin: 0; font-size: 11.5px; color: var(--muted-strong); }
 .rrLine b { color: var(--foreground); }
@@ -235,3 +258,30 @@
 .stripGo svg { width: 16px; height: 16px; }
 :global(html.dark) .strip { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .stripReady i, .spin { animation: none; } }
+
+/* FOMC week note: one quiet line under the control bar, and a tag on the strip. */
+.fomcNote { display: grid; gap: 2px; margin: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--pending) 30%, transparent); background: color-mix(in srgb, var(--pending) 8%, var(--surface)); font-size: 12px; line-height: 1.45; color: var(--foreground); }
+.fomcNote b { font-size: 11px; font-weight: 700; letter-spacing: .02em; color: var(--pending); }
+.fomcTag { font-weight: 600; color: var(--pending); }
+
+.lead .letter { box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); }
+.leadTag { padding: 2px 8px; background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+/* The strip's own `.stripMain b` rule would turn the FOMC tag into black title text. */
+.stripMain small .fomcTag { font-size: inherit; font-weight: 600; color: var(--pending); }
+
+/* Accept: fills the trade ticket for review (nothing is sent). Always lime. */
+.accept { display: grid; place-items: center; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--accent-fill)); border-radius: 12px; background: var(--accent-fill); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.accept:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Pickable stop / take-profit tiles: picked = ringed with a tick, unpicked = faded. */
+.pick { display: grid; gap: 1px; width: 100%; margin: 0; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; transition: opacity .12s ease, box-shadow .12s ease; }
+.pick > span { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.picked.tileTarget { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent); }
+.picked.tileStop { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--chart-down) 70%, transparent); }
+.unpicked { opacity: .45; }
+.unpicked:hover { opacity: .7; }
+.pickMark { width: 14px; height: 14px; flex: none; }
+.tileTarget .pickMark { color: var(--accent); }
+.tileStop .pickMark { color: var(--chart-down); }
+@media (prefers-reduced-motion: reduce) { .pick { transition: none; } }

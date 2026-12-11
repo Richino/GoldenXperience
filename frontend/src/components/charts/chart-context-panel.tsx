@@ -27,8 +27,8 @@ export function ChartContextPanel({
   initialProposal?: {
     direction: "long" | "short";
     entry: number;
-    stop: number;
-    target: number;
+    stop: number | null;
+    target: number | null;
     confidence: number | null;
     rationale: string;
     preferredEntryTime: string;

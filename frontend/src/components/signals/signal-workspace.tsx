@@ -22,6 +22,8 @@ import {
   Radar,
   RotateCcw,
   Search,
+  TrendingDown,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { AnalyzeIcon } from "@/components/icons/analyze-icon";
@@ -49,7 +51,7 @@ import { newsZoneOverlay, newsStateOf, type NewsDraft } from "@/lib/news/news-zo
 import { TrendLabel, usePairTrendList } from "@/components/charts/trend-label";
 import { weeklySwingStatus } from "@/lib/swing-trend-status";
 import { SwingIntelligenceCard } from "@/components/analysis/swing-intelligence-card";
-import { MarketControlCard } from "@/components/analysis/market-control-card";
+import { MarketControlCard, type AcceptedSetup } from "@/components/analysis/market-control-card";
 import type { SwingZone } from "@/lib/swing-intelligence";
 import { ChartHealthCard, ChartLevelBar, ChartNewsCard, ChartPendingLevelsCard, ChartOhlcReadout, ChartStatusLine, type ChartHealthLevels, type ChartPositionCardSignal } from "@/components/charts/chart-ledger-parts";
 import {
@@ -102,6 +104,7 @@ import {
 import { useMarketStream } from "@/lib/market-stream/use-market-stream";
 import { VolumeProfileQuoteBuffer, type LiveVolumeProfile } from "@/lib/volume-profile";
 import { useChartTradePL, usePendingExitPL } from "@/lib/market-stream/use-chart-trade-pl";
+import { useOpenPositionSnapshot } from "@/lib/market-stream/use-open-positions";
 import { bidChartSpreadBounds } from "@/lib/market-stream/chart-trade-pl";
 import { TradeSheetSummary } from "@/components/signals/trade-sheet-summary";
 import { useForegroundRefresh } from "@/lib/use-foreground-refresh";
@@ -1318,6 +1321,19 @@ function FullscreenPairModal({ onClose, children }: { onClose: () => void; child
   );
 }
 
+/** Trading row mark: up arrow and the gain in green when the open position is in profit, down arrow and the loss in red when not. */
+function PairPLMark({ pl, currency }: { pl: number | undefined; currency: string | null }) {
+  if (pl === undefined || !Number.isFinite(pl)) return null;
+  const up = pl >= 0;
+  const amount = new Intl.NumberFormat(undefined, { style: "currency", currency: currency ?? "USD", maximumFractionDigits: Math.abs(pl) >= 100 ? 0 : 2 }).format(Math.abs(pl));
+  const Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <span className={`signals-pair-pl metric-number ${up ? "is-up" : "is-down"}`} aria-label={`${up ? "In profit" : "In loss"} ${amount}`}>
+      <Icon aria-hidden="true" />{up ? "+" : "−"}{amount}
+    </span>
+  );
+}
+
 function SignalSearch({
   signals,
   activeInstrument,
@@ -1347,6 +1363,18 @@ function SignalSearch({
   inlineSearch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // The broker's live unrealised P/L per pair, for the in/out-of-profit mark on Trading rows.
+  const { fills: positionFills, currency: accountCurrency } = useOpenPositionSnapshot(tradingInstruments.size > 0);
+  // Total open P/L per pair across every broker trade on it, summed from the
+  // per-trade "broker:" entries (a pair can hold several trades).
+  const pairPL = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const [key, fill] of Object.entries(positionFills)) {
+      if (!key.startsWith("broker:") || !fill.instrument || !Number.isFinite(fill.unrealizedPL)) continue;
+      totals.set(fill.instrument, (totals.get(fill.instrument) ?? 0) + fill.unrealizedPL);
+    }
+    return totals;
+  }, [positionFills]);
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -1372,7 +1400,9 @@ function SignalSearch({
       return weeklySwingStatus(trend?.w1?.direction ?? null, trend?.d1?.direction ?? null).rank;
     };
     if (!normalizedQuery) {
-      return [...candidates].sort((left, right) => rank(left.instrument) - rank(right.instrument));
+      // Pairs with an open trade lead the list in their own "Trading" group.
+      const trading = (instrument: string) => (tradingInstruments.has(instrument) ? 0 : 1);
+      return [...candidates].sort((left, right) => trading(left.instrument) - trading(right.instrument) || rank(left.instrument) - rank(right.instrument));
     }
 
     return [...candidates]
@@ -1391,7 +1421,8 @@ function SignalSearch({
         if (leftRank !== rightRank) return leftRank - rightRank;
         return rank(left.instrument) - rank(right.instrument);
       });
-  }, [candidates, normalizedQuery, pairTrends]);
+  }, [candidates, normalizedQuery, pairTrends, tradingInstruments]);
+  const groupFor = (instrument: string) => (tradingInstruments.has(instrument) ? "Trading" : structureFor(instrument).group);
   const visibleMatches = compact ? matches : matches.slice(0, 5);
   const showResults = open;
   const useDesktopDropdown = compact && isDesktop && !modal;
@@ -1515,12 +1546,12 @@ function SignalSearch({
             visibleMatches.map((result, rowIndex) => {
               const active = result.instrument === activeInstrument;
               const isTrading = tradingInstruments.has(result.instrument);
-              const structure = structureFor(result.instrument);
-              const showGroup = !normalizedQuery && structureReady && (rowIndex === 0 || structure.group !== structureFor(visibleMatches[rowIndex - 1]!.instrument).group);
+              const group = groupFor(result.instrument);
+              const showGroup = !normalizedQuery && structureReady && (rowIndex === 0 || group !== groupFor(visibleMatches[rowIndex - 1]!.instrument));
 
               return (
                 <div key={result.instrument}>
-                  {showGroup ? <p className="signals-pair-group">{structure.group}</p> : null}
+                  {showGroup ? <p className="signals-pair-group">{group}</p> : null}
                 <button
                   type="button"
                   onPointerDown={(event) => {
@@ -1541,14 +1572,16 @@ function SignalSearch({
                     useDesktopDropdown ? "px-2.5 py-2" : "px-2 py-2"
                   } ${active ? "is-active" : ""}`}
                 >
-                  <PairAvatar instrument={result.instrument} size={34} />
+                  <PairAvatar instrument={result.instrument} size={useDesktopDropdown ? 34 : 28} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium tracking-[-0.02em]">
                       {result.displayName}
                     </span>
+                    {isTrading ? <PairPLMark pl={pairPL.get(result.instrument)} currency={accountCurrency} /> : null}
                     <TrendLabel instrument={result.instrument} className="nl-trend-compact signals-pair-trend" plainLanguage snapshot={pairTrends.get(result.instrument) ?? null} />
                   </span>
-                  {isTrading ? (
+                  {/* Unsearched, these rows already sit under the "Trading" heading. */}
+                  {isTrading && normalizedQuery ? (
                     <span className="signals-search-trading-badge">Trading</span>
                   ) : null}
                   {active ? (
@@ -2834,8 +2867,8 @@ export function SignalWorkspace({
   const [entryDraftProposal, setEntryDraftProposal] = useState<{
     direction: "long" | "short";
     entry: number;
-    stop: number;
-    target: number;
+    stop: number | null;
+    target: number | null;
     confidence: number | null;
     rationale: string;
     preferredEntryTime: string;
@@ -2888,6 +2921,26 @@ export function SignalWorkspace({
       return;
     }
     showPendingEntryDialog(entry);
+  }
+
+  /** Market Control Accept: fill the new-trade ticket with the setup for review. It never creates an order. */
+  function acceptMarketControlSetup(setup: AcceptedSetup) {
+    if (replayActive) exitReplay();
+    const precision = precisionFor(instrument);
+    const round = (value: number) => Number(value.toFixed(precision));
+    setEntryDraftProposal({
+      direction: setup.direction,
+      entry: round(setup.entry),
+      // A level tapped off on the card arrives as null and leaves that ticket field empty.
+      stop: setup.stop === null ? null : round(setup.stop),
+      target: setup.target === null ? null : round(setup.target),
+      confidence: null,
+      rationale: setup.rationale,
+      preferredEntryTime: new Date().toISOString(),
+      analysisContext: { source: "market_control", kind: setup.kind, reach: setup.reach, tp1: round(setup.tp1) },
+    });
+    openPendingEntryManager(null);
+    setEntryComposerRevision((revision) => revision + 1);
   }
 
   function submitPositionTool(tool: ChartPositionTool) {
@@ -5230,6 +5283,7 @@ export function SignalWorkspace({
               key={instrument}
               variant="strip"
               instrument={instrument}
+              onAccept={acceptMarketControlSetup}
               bid={quote?.instrument === instrument ? quote.bid : null}
               ask={quote?.instrument === instrument ? quote.ask : null}
             /> : null}
@@ -5706,6 +5760,7 @@ export function SignalWorkspace({
               {!replayActive ? <MarketControlCard
                 key={instrument}
                 instrument={instrument}
+                onAccept={acceptMarketControlSetup}
                 bid={quote?.instrument === instrument ? quote.bid : null}
                 ask={quote?.instrument === instrument ? quote.ask : null}
               /> : null}

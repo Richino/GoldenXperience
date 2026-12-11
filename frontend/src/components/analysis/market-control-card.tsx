@@ -1,13 +1,15 @@
 "use client";
 
 import { type CSSProperties, useEffect, useState } from "react";
-import { ChevronRight, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, RefreshCw } from "lucide-react";
 import { MobileSheet } from "@/components/ui/mobile-sheet";
 import { apiUrl } from "@/lib/api/url";
 import { displayNameFor, precisionFor } from "@/lib/instruments/catalog";
 import { tabVisible } from "@/lib/visible";
 import { type MarketControlHistoryPoint, type MarketControlView, type MARKET_CONTROL_VALIDATION } from "@/lib/market-control/view-model";
 import type { SwingRead, SwingSetup } from "@/lib/market-control/swing-setup-generator";
+import { fomcNote, type FomcNote } from "@/lib/market-control/fomc-note";
+import { useEconomicCalendar } from "@/lib/oanda/use-economic-calendar";
 import type { ZoneHistory, ZoneTrend, ZoneTrendStats } from "@/lib/market-control/zone-history";
 import styles from "./market-control.module.css";
 
@@ -32,10 +34,26 @@ const words = (value: string) => value.charAt(0) + value.slice(1).replaceAll("_"
  * been in control. It is not a forecast: the out-of-sample record ships with
  * every read and is shown on the card.
  */
-export function MarketControlCard({ instrument, variant = "card" }: {
+/** What Accept hands the chart: the setup's levels, to fill the new-trade ticket for review. Nothing is sent. */
+export interface AcceptedSetup {
+  direction: "long" | "short";
+  entry: number;
+  /** null when the stop tile was tapped off. */
+  stop: number | null;
+  /** The take profit picked on the card (1 or 2), or null for none. */
+  target: number | null;
+  tp1: number;
+  kind: SwingSetup["kind"];
+  reach: SwingSetup["reach"];
+  rationale: string;
+}
+
+export function MarketControlCard({ instrument, variant = "card", onAccept }: {
   instrument: string; bid: number | null; ask: number | null;
   /** "strip": one tappable line for the phone chart, which has no side column. */
   variant?: "card" | "strip";
+  /** Accept on a live setup: open the new-trade ticket filled with it. Without it, no Accept button. */
+  onAccept?: (setup: AcceptedSetup) => void;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +116,11 @@ export function MarketControlCard({ instrument, variant = "card" }: {
   const swing = current?.swing ?? null;
   const digits = precisionFor(instrument);
   const lead = swing ? leadSetup(swing) : null;
+  // FOMC week note. The clock is the last check, so the note moves with each poll.
+  const { snapshot: calendar } = useEconomicCalendar();
+  const fomc = swing && checkedAt !== null
+    ? fomcNote({ instrument, now: checkedAt, trend: swing.dominantTrend, calendar: [...(calendar.recentEvents ?? []), ...calendar.events] })
+    : null;
 
   const sheet = (
     <MobileSheet open={open && Boolean(card)} onClose={() => setOpen(false)} title={`Entries · ${displayNameFor(instrument)}`} eyebrow={stamp ? `From the 15m close at ${stamp} · price only` : "Price only"} lockPageScroll={false} className={styles.sheet}
@@ -119,7 +142,9 @@ export function MarketControlCard({ instrument, variant = "card" }: {
       }>
       {card ? <div className={styles.details}>
         <ControlLine view={card} />
-        <SwingSetups read={swing} digits={digits} instrument={instrument} full />
+        {fomc ? <FomcLine note={fomc} /> : null}
+        <SwingSetups read={swing} digits={digits} instrument={instrument} full
+          onAccept={onAccept ? (s) => { setOpen(false); onAccept(s); } : undefined} />
       </div> : null}
     </MobileSheet>
   );
@@ -140,10 +165,11 @@ export function MarketControlCard({ instrument, variant = "card" }: {
                 <small>
                   <em className={card.buyerControl >= 50 ? styles.sideBuy : styles.sideSell}>{card.buyerControl >= 50 ? "Buyers" : "Sellers"} lead</em>
                   {" · "}<span className="metric-number">{lead.entry.toFixed(digits)}</span> · {(lead.distance / (10 ** -(digits - 1))).toFixed(0)}p away
+                  {fomc ? <>{" · "}<b className={styles.fomcTag}>{fomc.short}</b></> : null}
                 </small>
               </span>
             ) : <span className={styles.stripMain}><b>No swing trade now</b><small><em className={card.buyerControl >= 50 ? styles.sideBuy : styles.sideSell}>{card.buyerControl >= 50 ? "Buyers" : "Sellers"} lead</em></small></span>}
-            {lead ? <span className={`${styles.stripStatus} ${lead.status === "READY" ? styles.stripReady : ""}`}><i aria-hidden="true" />{SHORT_STATUS[lead.status]}</span> : null}
+            {lead ? <span className={`${styles.stripStatus} ${lead.status === "READY" ? styles.stripReady : ""}`}><i aria-hidden="true" />{lead.status === "WAITING_FOR_PRICE" ? orderType(lead) : SHORT_STATUS[lead.status]}</span> : null}
           </> : <span className={styles.stripMain}><small>{error ?? (current && !current.live ? "Reconnecting to live prices…" : "Reading chart…")}</small></span>}
           <span className={styles.stripGo} aria-hidden="true"><ChevronRight /></span>
         </button>
@@ -164,7 +190,8 @@ export function MarketControlCard({ instrument, variant = "card" }: {
         {card ? (
           <>
             <ControlLine view={card} />
-            <SwingSetups read={swing} digits={digits} instrument={instrument} />
+            {fomc ? <FomcLine note={fomc} /> : null}
+            <SwingSetups read={swing} digits={digits} instrument={instrument} onAccept={onAccept} />
             <button type="button" className={`${styles.more} pressable`} onClick={() => setOpen(true)}>Details</button>
           </>
         ) : null}
@@ -183,6 +210,11 @@ const STATUS: Record<SwingSetup["status"], string> = {
   EXPIRED: "Expired",
   NO_TRADE: "No trade",
 };
+/** The order the ticket would use: a dip/bounce waits on a limit, a break waits on a stop. Shown instead of "Waiting". */
+function orderType(x: SwingSetup) {
+  return `${x.side === "long" ? "Buy" : "Sell"} ${x.kind === "PULLBACK" ? "limit" : "stop"}`;
+}
+
 const SHORT_STATUS: Record<SwingSetup["status"], string> = {
   WAITING_FOR_PRICE: "Waiting",
   WAITING_FOR_CONFIRMATION: "Confirming",
@@ -223,6 +255,39 @@ function leadSetup(read: SwingRead): SwingSetup | null {
 
 const controlText = (v: MarketControlView) => `${v.buyerControl >= 50 ? "Buyers" : "Sellers"} in control, ${Math.round(Math.max(v.buyerControl, v.sellerControl))}%, ${words(v.phase).toLowerCase()}`;
 
+/** A stop or take-profit tile. With Accept available it is a toggle: picked levels go into the trade ticket. */
+function LevelTile({ kind, pickable, picked, onPick, label, price, note }: {
+  kind: "stop" | "target"; pickable: boolean; picked: boolean; onPick: () => void; label: string; price: string; note: string;
+}) {
+  const cls = `${styles.priceTile} ${kind === "stop" ? styles.tileStop : styles.tileTarget}`;
+  if (!pickable) return <div className={cls}><span>{label}</span><b className="metric-number">{price}</b><small>{note}</small></div>;
+  return (
+    <button type="button" className={`${cls} ${styles.pick} ${picked ? styles.picked : styles.unpicked}`} aria-pressed={picked} onClick={onPick}
+      title={picked ? `In the ticket. Tap to leave ${label.toLowerCase()} off.` : `Tap to use ${label.toLowerCase()} in the ticket.`}>
+      <span>{label}{picked ? <Check className={styles.pickMark} aria-hidden="true" /> : null}</span>
+      <b className="metric-number">{price}</b><small>{note}</small>
+    </button>
+  );
+}
+
+/** The outlook's Entry field: what the top setup is waiting for, in a few words. */
+function entryNow(x: SwingSetup | null, digits: number) {
+  if (!x) return "No live setup";
+  const at = x.entry.toFixed(digits);
+  const away = `${(x.distance / 10 ** -(digits - 1)).toFixed(0)}p`;
+  const sell = x.side === "short";
+  if (x.status === "READY") return `Ready: ${sell ? "sell" : "buy"} near ${at}`;
+  if (x.status === "WAITING_FOR_CONFIRMATION") return `Wait for a ${sell ? "bearish" : "bullish"} 15-min candle in the zone`;
+  return x.kind === "PULLBACK"
+    ? `Wait for price to ${sell ? "rise" : "dip"} to ${at} (${away})`
+    : `Wait for a 15-min close ${sell ? "below" : "above"} ${at} (${away})`;
+}
+
+/** One line under the control bar while an FOMC statement is coming up this week. */
+function FomcLine({ note }: { note: FomcNote }) {
+  return <p className={styles.fomcNote} role="note"><b>FOMC this week</b>{note.text}</p>;
+}
+
 function ControlLine({ view }: { view: MarketControlView }) {
   const buyers = view.buyerControl >= 50;
   return (
@@ -235,12 +300,11 @@ function ControlLine({ view }: { view: MarketControlView }) {
   );
 }
 
-function SwingSetups({ read, digits, instrument, full = false }: { read: SwingRead | null; digits: number; instrument: string; full?: boolean }) {
+function SwingSetups({ read, digits, instrument, full = false, onAccept }: { read: SwingRead | null; digits: number; instrument: string; full?: boolean; onAccept?: (setup: AcceptedSetup) => void }) {
   if (!read) return <p className={styles.note}>Reading the chart…</p>;
-  const pip = 10 ** -(digits - 1);
-  const px = (v: number) => v.toFixed(digits);
-  const pips = (v: number) => `${(Math.abs(v) / pip).toFixed(0)} pips`;
-  const setups = setupsOf(read);
+  // The setup the strip headlines goes first, so the sheet opens on the one it pointed to.
+  const lead = leadSetup(read);
+  const setups = setupsOf(read).sort((a, b) => Number(b === lead) - Number(a === lead));
   const notes = read.notes ?? [];
   const live = setups.filter((x) => LIVE.has(x.status));
   const lookTo = read.side === "long" ? "Buy" : read.side === "short" ? "Sell" : "Nothing yet";
@@ -252,57 +316,105 @@ function SwingSetups({ read, digits, instrument, full = false }: { read: SwingRe
         <div><dt>Main trend</dt><dd>{read.dominantTrend === "neutral" ? "No clear trend" : read.dominantTrend === "bullish" ? "Up (daily + 4-hour)" : "Down (daily + 4-hour)"}</dd></div>
         <div><dt>Right now</dt><dd>{PHASE[read.phase]}</dd></div>
         <div><dt>Look to</dt><dd className={read.side === "long" ? styles.up : read.side === "short" ? styles.down : undefined}>{lookTo}</dd></div>
-        <div><dt>Entry</dt><dd>{ready ? "Ready" : "Wait"}</dd></div>
+        <div><dt>Entry</dt><dd>{entryNow(ready ?? (lead && LIVE.has(lead.status) ? lead : null), digits)}</dd></div>
       </dl>
       {setups.length === 0 ? <p className={styles.note}>{read.reason}</p> : null}
       {notes.length ? <p className={styles.warning}>{notes.join(" ")}</p> : null}
-      {setups.map((x, i) => {
-        const letter = "ABCD"[i] ?? "";
-        const swap = replaced[`${x.kind}_${x.reach}`];
-        // Market-wide notes are shown once above; list only this setup's own warnings here.
-        const own = (x.warnings ?? []).filter((w) => !notes.includes(w));
-        const sell = x.side === "short";
-        const rr = `1:${x.rr1.toFixed(1)} – 1:${x.rr2.toFixed(1)}`;
-        return (
-          <article key={`${x.kind}_${x.reach}`} className={`${styles.setup} ${x.status === "READY" ? styles.ready : LIVE.has(x.status) ? "" : styles.dim}`}>
-            <header className={styles.setupHead}>
-              <span className={`${styles.letter} ${sell ? styles.letterSell : styles.letterBuy}`}>{letter}</span>
-              <span className={styles.setupTitle}>
-                <b>{title(x)}</b>
-                <small>{REACH[x.reach] === "close" ? "Close" : "Far"} · {pips(x.distance)} {x.kind === "PULLBACK" ? (sell ? "above" : "below") : (sell ? "below" : "above")} now</small>
-              </span>
-              <span className={styles.status}>{STATUS[x.status]}</span>
-            </header>
-            {own.length ? <p className={styles.warnBox}><b>Heads up:</b> {own.join(" ")}</p> : null}
-            <div className={styles.priceGrid}>
-              <div className={styles.priceTile}><span>{sell ? "Sell at" : "Buy at"}</span><b className="metric-number">{px(x.entry)}</b><small>{x.zone ? `zone ${px(x.zone.low)}–${px(x.zone.high)}` : "on the break"}</small></div>
-              <div className={`${styles.priceTile} ${styles.tileStop}`}><span>Stop-loss</span><b className="metric-number">{px(x.stop)}</b><small>risk {pips(x.risk)}</small></div>
-              <div className={`${styles.priceTile} ${styles.tileTarget}`}><span>Take profit 1</span><b className="metric-number">{px(x.tp1)}</b><small>+{pips(x.reward1)}</small></div>
-              <div className={`${styles.priceTile} ${styles.tileTarget}`}><span>Take profit 2</span><b className="metric-number">{px(x.tp2)}</b><small>+{pips(x.reward2)}</small></div>
-            </div>
-            <p className={styles.waitLine}><span>Waiting for</span>{x.waitingFor}</p>
-            <p className={styles.rrLine}>Reward/risk <b className="metric-number">{rr}</b> · take half at take profit 1, let the rest run</p>
-            {full ? <ZoneHistoryPanel setup={x} instrument={instrument} digits={digits} /> : null}
-            {swap ? <p className={styles.note}><b>Changed:</b> {swap}</p> : null}
-            {full ? (
-              <details className={styles.howTo}>
-                <summary>How to trade it</summary>
-                <dl>
-                  <div><dt>Get in when</dt><dd>{x.confirmation}</dd></div>
-                  <div><dt>Why here</dt><dd>{x.reason}</dd></div>
-                  <div><dt>Cancel before entry if</dt><dd>{x.preEntryInvalidation}</dd></div>
-                  <div><dt>Get out early if</dt><dd>{x.postEntryInvalidation}</dd></div>
-                  <div><dt>Plan</dt><dd>Take half at take profit 1 and move the stop to your entry; let the rest run to take profit 2. Close whatever is left after 5 days.</dd></div>
-                  {x.reachProb !== null ? <div><dt>How likely price gets there</dt><dd>Price moved this far within a day {Math.round(x.reachProb * 100)}% of the time lately.</dd></div> : null}
-                  {x.tp2Needs ? <div><dt>Note</dt><dd>Take profit 2 needs {x.tp2Needs}.</dd></div> : null}
-                  {x.projectedTargets ? <div><dt>Note</dt><dd>No level in range, so targets come from typical recent moves.</dd></div> : null}
-                </dl>
-              </details>
-            ) : null}
-          </article>
-        );
-      })}
+      {setups.map((x, i) => (
+        <SetupCard
+          key={`${x.kind}_${x.reach}`}
+          setup={x}
+          letter={"ABCD"[i] ?? ""}
+          isLead={x === lead}
+          // Market-wide notes are shown once above; list only this setup's own warnings here.
+          warnings={(x.warnings ?? []).filter((w) => !notes.includes(w))}
+          swap={replaced[`${x.kind}_${x.reach}`] ?? null}
+          digits={digits}
+          instrument={instrument}
+          full={full}
+          onAccept={onAccept}
+        />
+      ))}
     </div>
+  );
+}
+
+/**
+ * One setup. The recommended one opens; the others fold to their header row.
+ * Open, it shows only what a trade needs: what it waits for, the four prices
+ * and any warnings. Zone history and how-to sit under "More".
+ */
+function SetupCard({ setup: x, letter, isLead, warnings, swap, digits, instrument, full, onAccept }: {
+  setup: SwingSetup; letter: string; isLead: boolean; warnings: string[]; swap: string | null; digits: number; instrument: string; full: boolean;
+  onAccept?: (setup: AcceptedSetup) => void;
+}) {
+  const [open, setOpen] = useState(isLead);
+  // What Accept sends: tap the stop to leave it off, tap a take profit to pick it (tap again for none).
+  const [useStop, setUseStop] = useState(true);
+  const [target, setTarget] = useState<"tp1" | "tp2" | null>("tp2");
+  const canAccept = Boolean(onAccept) && LIVE.has(x.status);
+  const pip = 10 ** -(digits - 1);
+  const px = (v: number) => v.toFixed(digits);
+  const pips = (v: number) => `${(Math.abs(v) / pip).toFixed(0)}p`;
+  const sell = x.side === "short";
+  const where = `${pips(x.distance)} ${x.kind === "PULLBACK" ? (sell ? "above" : "below") : (sell ? "below" : "above")}`;
+  return (
+    <article className={`${styles.setup} ${isLead ? styles.lead : ""} ${open ? "" : styles.folded} ${x.status === "READY" ? styles.ready : LIVE.has(x.status) ? "" : styles.dim}`}>
+      <button type="button" className={styles.setupHead} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className={`${styles.letter} ${sell ? styles.letterSell : styles.letterBuy}`}>{letter}</span>
+        <span className={styles.setupTitle}>
+          <b>{title(x)}{isLead ? <em className={styles.leadTag}>Recommended</em> : null}</b>
+          <small>{open ? x.waitingFor : `${px(x.entry)} · ${where} · ${REACH[x.reach]}`}</small>
+        </span>
+        {/* "Waiting" is the default state and the subtitle already says what for, so only other states get a pill. */}
+        {x.status === "WAITING_FOR_PRICE" ? <span aria-hidden="true" /> : <span className={styles.status}>{SHORT_STATUS[x.status]}</span>}
+        <ChevronRight className={styles.foldIcon} aria-hidden="true" />
+      </button>
+      {open ? (
+        <>
+          <div className={styles.priceGrid}>
+            <div className={styles.priceTile}><span>{sell ? "Sell at" : "Buy at"}</span><b className="metric-number">{px(x.entry)}</b><small>{where} · {REACH[x.reach]}</small></div>
+            <LevelTile kind="stop" pickable={canAccept} picked={useStop} onPick={() => setUseStop((v) => !v)}
+              label="Stop-loss" price={px(x.stop)} note={`−${pips(x.risk)}`} />
+            <LevelTile kind="target" pickable={canAccept} picked={target === "tp1"} onPick={() => setTarget((t) => (t === "tp1" ? null : "tp1"))}
+              label="Take profit 1" price={px(x.tp1)} note={`+${pips(x.reward1)} · 1:${x.rr1.toFixed(1)}`} />
+            <LevelTile kind="target" pickable={canAccept} picked={target === "tp2"} onPick={() => setTarget((t) => (t === "tp2" ? null : "tp2"))}
+              label="Take profit 2" price={px(x.tp2)} note={`+${pips(x.reward2)} · 1:${x.rr2.toFixed(1)}`} />
+          </div>
+          {warnings.length ? <ul className={styles.warnList}>{warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
+          {canAccept ? (
+            <button type="button" className={`${styles.accept} pressable`}
+              onClick={() => onAccept!({
+                direction: x.side, entry: x.entry,
+                stop: useStop ? x.stop : null,
+                target: target === "tp1" ? x.tp1 : target === "tp2" ? x.tp2 : null,
+                tp1: x.tp1, kind: x.kind, reach: x.reach,
+                rationale: `Market Control: ${title(x)} (${REACH[x.reach]}). Stop ${useStop ? px(x.stop) : "left off"}; target ${target === "tp1" ? `take profit 1 ${px(x.tp1)}` : target === "tp2" ? `take profit 2 ${px(x.tp2)}` : "left off"}. ${x.waitingFor}`,
+              })}>
+              Accept
+            </button>
+          ) : null}
+          {swap ? <p className={styles.note}><b>Changed:</b> {swap}</p> : null}
+          {full ? (
+            <details className={styles.howTo}>
+              <summary>More: zone history and how to trade it</summary>
+              <dl>
+                <div><dt>Get in when</dt><dd>{x.confirmation}</dd></div>
+                <div><dt>Why here</dt><dd>{x.reason}</dd></div>
+                <div><dt>Cancel before entry if</dt><dd>{x.preEntryInvalidation}</dd></div>
+                <div><dt>Get out early if</dt><dd>{x.postEntryInvalidation}</dd></div>
+                <div><dt>Plan</dt><dd>Take half at take profit 1 and move the stop to your entry; let the rest run to take profit 2. Close whatever is left after 5 days.</dd></div>
+                {x.zone ? <div><dt>Entry zone</dt><dd>{px(x.zone.low)}–{px(x.zone.high)}</dd></div> : null}
+                {x.reachProb !== null ? <div><dt>How likely price gets there</dt><dd>Price moved this far within a day {Math.round(x.reachProb * 100)}% of the time lately.</dd></div> : null}
+                {x.tp2Needs ? <div><dt>Note</dt><dd>Take profit 2 needs {x.tp2Needs}.</dd></div> : null}
+                {x.projectedTargets ? <div><dt>Note</dt><dd>No level in range, so targets come from typical recent moves.</dd></div> : null}
+              </dl>
+              <ZoneHistoryPanel setup={x} instrument={instrument} digits={digits} />
+            </details>
+          ) : null}
+        </>
+      ) : null}
+    </article>
   );
 }
 

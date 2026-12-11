@@ -7,6 +7,8 @@ import { useForegroundRefresh } from "@/lib/use-foreground-refresh";
 import type { AccountBalanceHistoryPoint, AccountSummary, ConnectionStatus, HomeCurrencyConversion } from "@/types/forex";
 
 export interface OpenPositionFill {
+  /** The pair this broker trade is on. */
+  instrument?: string;
   /** Only populated when financing and transaction costs are complete. */
   unrealizedNetPnlUsd?: number | null;
   brokerTradeId: string;
@@ -73,8 +75,11 @@ export function useOpenPositionSnapshot(enabled = true) {
         history?: AccountBalanceHistoryPoint[];
       };
       const nextFills: Record<string, OpenPositionFill> = {};
+      const tradesPerPair = new Map<string, number>();
+      for (const position of payload.positions ?? []) tradesPerPair.set(position.instrument, (tradesPerPair.get(position.instrument) ?? 0) + 1);
       for (const position of payload.positions ?? []) {
         const fill = {
+          instrument: position.instrument,
           brokerTradeId: position.id,
           price: position.entryPrice,
           units: Math.abs(position.units),
@@ -85,10 +90,11 @@ export function useOpenPositionSnapshot(enabled = true) {
           unrealizedPL: position.unrealizedPL,
           unrealizedNetPnlUsd: position.unrealizedNetPnlUsd ?? null,
         };
-        // Exact broker IDs are the authoritative lookup. Keep the instrument
-        // alias for older presentation-only callers that do not carry an ID.
+        // Exact broker IDs are the authoritative lookup. The bare instrument
+        // alias (for older rows without an ID) is set only when the pair has a
+        // single open trade: with several, any one trade's figures would be wrong.
         nextFills[`broker:${position.id}`] = fill;
-        nextFills[position.instrument] ??= fill;
+        if (tradesPerPair.get(position.instrument) === 1) nextFills[position.instrument] = fill;
       }
       const account = verifiedAccountSummary(payload);
       setSnapshot((current) => ({

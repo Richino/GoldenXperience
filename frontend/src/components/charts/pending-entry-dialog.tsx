@@ -96,7 +96,7 @@ export function PendingEntryDialog({
   bid: number | null;
   ask: number | null;
   selectedEntry: PendingManualEntry | null;
-  initialProposal?: { direction: "long" | "short"; entry: number; stop: number; target: number; confidence: number | null; rationale: string; preferredEntryTime: string; activateAt?: string | null; analysisContext?: Record<string, unknown> } | null;
+  initialProposal?: { direction: "long" | "short"; entry: number; stop: number | null; target: number | null; confidence: number | null; rationale: string; preferredEntryTime: string; activateAt?: string | null; analysisContext?: Record<string, unknown> } | null;
   creationBlocked?: boolean;
   onClose: () => void;
   onChanged: (message: string) => void;
@@ -181,8 +181,8 @@ export function PendingEntryDialog({
     // Blank until a direction is picked; the phone drawer then fills in that side's price.
     return "";
   });
-  const [stopPrice, setStopPrice] = useState(selectedEntry?.stopPrice == null ? (initialProposal ? initialProposal.stop.toFixed(precisionFor(instrument)) : "") : String(selectedEntry.stopPrice));
-  const [targetPrice, setTargetPrice] = useState(selectedEntry?.targetPrice == null ? (initialProposal ? initialProposal.target.toFixed(precisionFor(instrument)) : "") : String(selectedEntry.targetPrice));
+  const [stopPrice, setStopPrice] = useState(selectedEntry?.stopPrice == null ? (initialProposal?.stop != null ? initialProposal.stop.toFixed(precisionFor(instrument)) : "") : String(selectedEntry.stopPrice));
+  const [targetPrice, setTargetPrice] = useState(selectedEntry?.targetPrice == null ? (initialProposal?.target != null ? initialProposal.target.toFixed(precisionFor(instrument)) : "") : String(selectedEntry.targetPrice));
   // Every new trade is a swing trade (held for days): the stop goes beyond
   // 4-hour structure, the target defaults to 2R, and the size comes from that
   // stop. An existing day entry being edited keeps its saved style.
@@ -371,8 +371,8 @@ export function PendingEntryDialog({
     setDirection(nextDirection);
     setOrderReferencePrice(nextDirection === null ? null : nextDirection === "long" ? ask : bid);
     setEntryPrice(initialProposal ? initialProposal.entry.toFixed(precision) : "");
-    setStopPrice(initialProposal ? initialProposal.stop.toFixed(precision) : "");
-    setTargetPrice(initialProposal ? initialProposal.target.toFixed(precision) : "");
+    setStopPrice(initialProposal?.stop != null ? initialProposal.stop.toFixed(precision) : "");
+    setTargetPrice(initialProposal?.target != null ? initialProposal.target.toFixed(precision) : "");
     setInvalidationPrice("");
     const proposalActivateAt = initialProposal?.activateAt ?? null;
     const proposalActivateFields = splitLocal(proposalActivateAt);
@@ -469,8 +469,8 @@ export function PendingEntryDialog({
                   ...(initialProposal.analysisContext.frozen as Record<string, unknown> | undefined),
                   editedAfterFill: direction !== initialProposal.direction
                     || parsedEntry.toFixed(precision) !== initialProposal.entry.toFixed(precision)
-                    || parsedStop?.toFixed(precision) !== initialProposal.stop.toFixed(precision)
-                    || parsedTarget?.toFixed(precision) !== initialProposal.target.toFixed(precision),
+                    || parsedStop?.toFixed(precision) !== initialProposal.stop?.toFixed(precision)
+                    || parsedTarget?.toFixed(precision) !== initialProposal.target?.toFixed(precision),
                 },
               }
               : undefined,

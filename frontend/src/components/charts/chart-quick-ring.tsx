@@ -42,23 +42,10 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
   const { containerRef, disabled } = props;
   // `t`: when the ring opened, so the opening tap's own click can be ignored.
   const [at, setAt] = useState<{ x: number; y: number; t: number } | null>(null);
-  // Hidden tap log for diagnosing phones: open the chart with ?ringdebug=1.
-  const [debugLog, setDebugLog] = useState<string[] | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || disabled) return;
-    const debug = new URLSearchParams(window.location.search).has("ringdebug");
-    const t0 = performance.now();
-    const log = (line: string) => {
-      if (!debug) return;
-      setDebugLog((prev) => [`${((performance.now() - t0) / 1000).toFixed(1)}s ${line}`, ...(prev ?? [])].slice(0, 14));
-    };
-    const name = (target: EventTarget | null) => {
-      if (!(target instanceof Element)) return String(target);
-      const cls = typeof target.className === "string" ? target.className.split(" ")[0] : "";
-      return `${target.tagName.toLowerCase()}${cls ? "." + cls.slice(0, 22) : ""}`;
-    };
     const pointers = new Set<number>();
     let start: { id: number; x: number; y: number; t: number; valid: boolean } | null = null;
     // The current touch, for the browser's own tap (click) below: did it start on
@@ -83,7 +70,6 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       // tap look like a two-finger touch (seen on Android Chrome).
       if (e.isPrimary) pointers.clear();
       pointers.add(e.pointerId);
-      log(`down ${e.pointerType}#${e.pointerId}${e.isPrimary ? "" : " (2nd)"} on ${name(e.target)} n=${pointers.size}`);
       if (pointers.size > 1) { start = null; gesture.multi = true; return; }
       if (e.pointerType === "mouse" && e.button !== 0) return;
       // Only the chart canvas itself: buttons, trade chips and drag handles keep their own taps.
@@ -93,35 +79,25 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, valid };
     };
     const move = (e: PointerEvent) => {
-      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > slop(e)) {
-        log(`moved ${Math.hypot(e.clientX - start.x, e.clientY - start.y).toFixed(0)}px > ${slop(e)}: not a tap`);
-        start = null;
-      }
+      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > slop(e)) start = null;
     };
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
       const s = start;
       start = null;
-      const why = !s ? "no start (moved or 2 fingers)" : !s.valid ? "didn't start on the chart" : e.pointerId !== s.id ? "other finger"
-        : e.timeStamp - s.t > TAP_MS ? `held ${(e.timeStamp - s.t).toFixed(0)}ms > ${TAP_MS}`
-        : Math.hypot(e.clientX - s.x, e.clientY - s.y) > slop(e) ? `moved ${Math.hypot(e.clientX - s.x, e.clientY - s.y).toFixed(0)}px` : null;
-      log(`up #${e.pointerId} on ${name(e.target)}${s ? ` ${(e.timeStamp - s.t).toFixed(0)}ms` : ""} -> ${why ? "no: " + why : "OPEN"}`);
-      if (why) return;
+      if (!s || !s.valid || e.pointerId !== s.id || e.timeStamp - s.t > TAP_MS) return;
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > slop(e)) return;
       openAt(e.clientX, e.clientY);
     };
     // Backup: the browser's own tap. Android Chrome fires click only for a real
     // tap, with its own slop and timing, so a tap the check above misses (a bit of
     // finger roll, a slow press) still opens the ring. Drags and pinches send none.
     const click = (e: MouseEvent) => {
-      log(`click on ${name(e.target)} -> ${!gesture.valid ? "no: touch didn't start on chart" : gesture.multi ? "no: 2 fingers" : "OPEN"}`);
       if (!gesture.valid || gesture.multi) return;
       gesture = { valid: false, multi: false };
       openAt(e.clientX, e.clientY);
     };
-    const cancel = (e: PointerEvent) => { log(`CANCEL #${e.pointerId} on ${name(e.target)}`); pointers.delete(e.pointerId); start = null; };
-    // Debug only: what reaches the page at all, even outside the chart.
-    const spyDown = (e: PointerEvent) => { if (!el.contains(e.target as Node)) log(`(page) down on ${name(e.target)}`); };
-    const spyTouch = (e: TouchEvent) => log(`touch${e.type.slice(5)} n=${e.touches.length}${e.defaultPrevented ? " prevented" : ""}`);
+    const cancel = (e: PointerEvent) => { pointers.delete(e.pointerId); start = null; };
     // Android Chrome keeps a touch captured to the element it started on; when that
     // element is removed mid-tap (a ring button closing the ring), the lift-off is
     // sent outside the chart. Forget a lifted finger wherever its event lands.
@@ -132,11 +108,6 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", cancel);
     el.addEventListener("click", click);
-    if (debug) {
-      window.addEventListener("pointerdown", spyDown, true);
-      window.addEventListener("touchend", spyTouch, true);
-      window.addEventListener("touchcancel", spyTouch, true);
-    }
     window.addEventListener("pointerup", forget, true);
     window.addEventListener("pointercancel", forget, true);
     return () => {
@@ -147,9 +118,6 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", cancel);
       el.removeEventListener("click", click);
-      window.removeEventListener("pointerdown", spyDown, true);
-      window.removeEventListener("touchend", spyTouch, true);
-      window.removeEventListener("touchcancel", spyTouch, true);
     };
   }, [containerRef, disabled]);
 
@@ -160,8 +128,7 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
     return () => window.removeEventListener("keydown", onKey);
   }, [at]);
 
-  const debugBox = debugLog ? <pre className={styles.debugLog} aria-hidden="true">{debugLog.join("\n")}</pre> : null;
-  if (!at || disabled) return debugBox;
+  if (!at || disabled) return null;
   const p = props;
   // Android Chrome sends the click for the tap that opened the ring to whatever is
   // under the finger once the ring is drawn: the centre ✕ or a timeframe. Ignore
@@ -179,8 +146,6 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
   ];
 
   return (
-    <>
-    {debugBox}
     <div className={styles.layer} onPointerDown={(e) => { if (e.target === e.currentTarget) { e.stopPropagation(); close(); } }}>
       <div className={styles.ring} role="menu" aria-label="Chart quick menu" style={{ left: at.x, top: at.y, "--ring-r": `${RADIUS}px`, "--ring-item": `${ITEM}px` } as CSSProperties}>
         <span className={styles.disc} aria-hidden="true" />
@@ -207,6 +172,5 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
         </button>
       </div>
     </div>
-    </>
   );
 }

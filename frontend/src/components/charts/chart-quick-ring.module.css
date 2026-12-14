@@ -29,6 +29,3 @@
 @keyframes ringGrow { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
 @keyframes ringItem { to { opacity: 1; transform: translate(0, 0) scale(1); } }
 @media (prefers-reduced-motion: reduce) { .layer, .disc, .center { animation: none; } .item { animation: none; opacity: 1; transform: none; } }
-
-/* ?ringdebug=1 only: on-screen tap log for diagnosing phones. Never blocks taps. */
-.debugLog { position: fixed; left: 8px; right: 8px; bottom: 96px; z-index: 9999; margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.78); color: #e8ffd0; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; pointer-events: none; }

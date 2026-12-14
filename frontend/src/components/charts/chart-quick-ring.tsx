@@ -12,7 +12,9 @@ import styles from "./chart-quick-ring.module.css";
  * chart canvas opens it.
  */
 const TAP_MS = 350;
+/** Android touchscreens report a few pixels of jitter on a still tap; mouse stays strict. */
 const TAP_SLOP_PX = 8;
+const TOUCH_SLOP_PX = 12;
 /** Wide enough for 10 buttons (7 timeframes + 3 tools) without touching. */
 const RADIUS = 92;
 const ITEM = 44;
@@ -43,8 +45,13 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
     if (!el || disabled) return;
     const pointers = new Set<number>();
     let start: { id: number; x: number; y: number; t: number; valid: boolean } | null = null;
+    const slop = (e: PointerEvent) => (e.pointerType === "mouse" ? TAP_SLOP_PX : TOUCH_SLOP_PX);
 
     const down = (e: PointerEvent) => {
+      // A primary pointer means no other finger is down. Clearing here drops any
+      // finger whose lift-off never reached us, which otherwise makes every later
+      // tap look like a two-finger touch (seen on Android Chrome).
+      if (e.isPrimary) pointers.clear();
       pointers.add(e.pointerId);
       if (pointers.size > 1) { start = null; return; }
       if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -53,26 +60,34 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, valid };
     };
     const move = (e: PointerEvent) => {
-      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) start = null;
+      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > slop(e)) start = null;
     };
     const up = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
       const s = start;
       start = null;
       if (!s || !s.valid || e.pointerId !== s.id || e.timeStamp - s.t > TAP_MS) return;
-      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > TAP_SLOP_PX) return;
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > slop(e)) return;
       const r = el.getBoundingClientRect();
       const reach = RADIUS + ITEM / 2 + EDGE;
       const clamp = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
       setAt({ x: clamp(e.clientX - r.left, reach, r.width - reach), y: clamp(e.clientY - r.top, reach, r.height - reach) });
     };
     const cancel = (e: PointerEvent) => { pointers.delete(e.pointerId); start = null; };
+    // Android Chrome keeps a touch captured to the element it started on; when that
+    // element is removed mid-tap (a ring button closing the ring), the lift-off is
+    // sent outside the chart. Forget a lifted finger wherever its event lands.
+    const forget = (e: PointerEvent) => { pointers.delete(e.pointerId); };
 
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", cancel);
+    window.addEventListener("pointerup", forget, true);
+    window.addEventListener("pointercancel", forget, true);
     return () => {
+      window.removeEventListener("pointerup", forget, true);
+      window.removeEventListener("pointercancel", forget, true);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);

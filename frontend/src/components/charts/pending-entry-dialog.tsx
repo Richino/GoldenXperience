@@ -332,6 +332,18 @@ export function PendingEntryDialog({
     ? Math.max(0, (ask - bid) / pipSizeFor(instrument))
     : null;
   const spreadIsWide = spreadPips !== null && spreadPips > 2;
+  // Pip distances shown beside each level's name: entry from the live quote,
+  // stop and take profit from the entry.
+  const levelPipsText = (price: number | null, from: number | null, fromLabel: string) => {
+    if (price === null || from === null || !Number.isFinite(price) || !Number.isFinite(from) || price <= 0) return null;
+    const pips = Math.abs(price - from) / pipSizeFor(instrument);
+    if (pips < 0.05) return `at ${fromLabel}`;
+    return `${pips.toFixed(1)}p ${price > from ? "above" : "below"} ${fromLabel}`;
+  };
+  const entryForLevels = Number.isFinite(parsedEntry) ? parsedEntry : null;
+  const entryPipsText = levelPipsText(entryForLevels, current, "quote");
+  const stopPipsText = levelPipsText(parsedStop, entryForLevels, "entry");
+  const targetPipsText = levelPipsText(parsedTarget, entryForLevels, "entry");
   const distancePips = current !== null && Number.isFinite(parsedEntry)
     ? Math.abs(parsedEntry - current) / pipSizeFor(instrument)
     : null;
@@ -736,18 +748,18 @@ export function PendingEntryDialog({
             <div className={styles.levelsCard}>
             <div className={`nl-pe-levels ${styles.levels}`}>
               <label>
-                <span>Entry price</span>
+                <span>Entry price{entryPipsText ? <em className={styles.levelPips}>{entryPipsText}</em> : null}</span>
                 <input className="metric-number" inputMode="decimal" value={entryPrice} onChange={(event) => {
                   if (entryPrice.trim() === "") setOrderReferencePrice(current);
                   setEntryPrice(event.target.value);
                 }} placeholder={current?.toFixed(precision) ?? "0.00000"} aria-label="Entry price" />
               </label>
               <label>
-                <span>Stop loss</span>
+                <span>Stop loss{stopPipsText ? <em className={styles.levelPips}>{stopPipsText}</em> : null}</span>
                 <input className="metric-number" inputMode="decimal" value={stopPrice} onChange={(event) => setStopPrice(event.target.value)} placeholder="Optional" aria-label="Stop loss" />
               </label>
               <label>
-                <span>Take profit</span>
+                <span>Take profit{targetPipsText ? <em className={styles.levelPips}>{targetPipsText}</em> : null}</span>
                 <input className="metric-number" inputMode="decimal" value={targetPrice} onChange={(event) => setTargetPrice(event.target.value)} placeholder="Optional" aria-label="Take profit" />
               </label>
             </div>

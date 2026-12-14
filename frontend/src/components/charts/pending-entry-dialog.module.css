@@ -375,3 +375,13 @@
 :global(html.dark) :global(body) :global(.pending-entry-dialog) :global(.pending-entry-primary).editEntry {
   color: var(--on-accent, #0b0c0a);
 }
+
+/* Pip distance after a level's name: entry from the quote, stop / take profit from the entry. */
+.levelPips {
+  margin-left: 8px;
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+}

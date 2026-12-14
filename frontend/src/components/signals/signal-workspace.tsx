@@ -2916,10 +2916,8 @@ export function SignalWorkspace({
       setPendingEntryNotice("Exit chart replay before creating an entry.");
       return;
     }
-    if (!entry && hasActivePosition) {
-      setPendingEntryNotice("This pair already has an active position. Close it before creating another entry.");
-      return;
-    }
+    // An open trade on this pair no longer blocks a new entry: OANDA allows
+    // several trades per pair, and the server accepts them.
     showPendingEntryDialog(entry);
   }
 

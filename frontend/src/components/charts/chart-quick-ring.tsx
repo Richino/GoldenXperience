@@ -15,6 +15,8 @@ const TAP_MS = 350;
 /** Android touchscreens report a few pixels of jitter on a still tap; mouse stays strict. */
 const TAP_SLOP_PX = 8;
 const TOUCH_SLOP_PX = 12;
+/** How long after opening the ring ignores clicks (the opening tap's own click on Android). */
+const OPENING_CLICK_MS = 450;
 /** Wide enough for 10 buttons (7 timeframes + 3 tools) without touching. */
 const RADIUS = 92;
 const ITEM = 44;
@@ -34,11 +36,12 @@ export interface QuickRingProps<T extends string> {
   disabled?: boolean;
 }
 
-type Item = { key: string; label: string; content: ReactNode; active?: boolean; badge?: number; onSelect: () => void };
+type Item = { key: string; label: string; content: ReactNode; active?: boolean; badge?: number; onSelect: (e: { timeStamp: number }) => void };
 
 export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
   const { containerRef, disabled } = props;
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // `t`: when the ring opened, so the opening tap's own click can be ignored.
+  const [at, setAt] = useState<{ x: number; y: number; t: number } | null>(null);
   // Hidden tap log for diagnosing phones: open the chart with ?ringdebug=1.
   const [debugLog, setDebugLog] = useState<string[] | null>(null);
 
@@ -66,7 +69,12 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       const r = el.getBoundingClientRect();
       const reach = RADIUS + ITEM / 2 + EDGE;
       const clamp = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
-      setAt({ x: clamp(clientX - r.left, reach, r.width - reach), y: clamp(clientY - r.top, reach, r.height - reach) });
+      setAt((prev) => ({
+        x: clamp(clientX - r.left, reach, r.width - reach),
+        y: clamp(clientY - r.top, reach, r.height - reach),
+        // The opening tap's backup click re-opens at the same spot; keep the first open time.
+        t: prev && performance.now() - prev.t < OPENING_CLICK_MS ? prev.t : performance.now(),
+      }));
     };
 
     const down = (e: PointerEvent) => {
@@ -155,8 +163,14 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
   const debugBox = debugLog ? <pre className={styles.debugLog} aria-hidden="true">{debugLog.join("\n")}</pre> : null;
   if (!at || disabled) return debugBox;
   const p = props;
+  // Android Chrome sends the click for the tap that opened the ring to whatever is
+  // under the finger once the ring is drawn: the centre ✕ or a timeframe. Ignore
+  // ring clicks for a moment after opening so that tap can't close it or pick.
+  // Event timestamps share performance.now()'s clock.
+  const justOpened = (e: { timeStamp: number }) => e.timeStamp - at.t < OPENING_CLICK_MS;
   const close = () => setAt(null);
-  const pick = (fn: () => void) => () => { close(); fn(); };
+  const pick = (fn: () => void) => (e: { timeStamp: number }) => { if (justOpened(e)) return; close(); fn(); };
+  const closeFromButton = (e: { timeStamp: number }) => { if (!justOpened(e)) close(); };
   const items: Item[] = [
     ...p.timeframes.map((tf) => ({ key: tf, label: p.labels[tf] ?? tf, content: <span className={styles.tf}>{p.labels[tf] ?? tf}</span>, active: tf === p.timeframe, onSelect: pick(() => p.onTimeframe(tf)) })),
     { key: "indicators", label: "Indicators", content: <SlidersHorizontal strokeWidth={2} />, badge: p.indicatorCount, onSelect: pick(p.onIndicators) },
@@ -188,7 +202,7 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
             </button>
           );
         })}
-        <button type="button" className={`${styles.center} pressable`} aria-label="Close quick menu" onClick={close}>
+        <button type="button" className={`${styles.center} pressable`} aria-label="Close quick menu" onClick={closeFromButton}>
           <X strokeWidth={2.2} />
         </button>
       </div>

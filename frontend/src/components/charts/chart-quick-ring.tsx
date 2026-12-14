@@ -45,7 +45,16 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
     if (!el || disabled) return;
     const pointers = new Set<number>();
     let start: { id: number; x: number; y: number; t: number; valid: boolean } | null = null;
+    // The current touch, for the browser's own tap (click) below: did it start on
+    // the canvas, and did a second finger join it?
+    let gesture: { valid: boolean; multi: boolean } = { valid: false, multi: false };
     const slop = (e: PointerEvent) => (e.pointerType === "mouse" ? TAP_SLOP_PX : TOUCH_SLOP_PX);
+    const openAt = (clientX: number, clientY: number) => {
+      const r = el.getBoundingClientRect();
+      const reach = RADIUS + ITEM / 2 + EDGE;
+      const clamp = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
+      setAt({ x: clamp(clientX - r.left, reach, r.width - reach), y: clamp(clientY - r.top, reach, r.height - reach) });
+    };
 
     const down = (e: PointerEvent) => {
       // A primary pointer means no other finger is down. Clearing here drops any
@@ -53,10 +62,12 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       // tap look like a two-finger touch (seen on Android Chrome).
       if (e.isPrimary) pointers.clear();
       pointers.add(e.pointerId);
-      if (pointers.size > 1) { start = null; return; }
+      if (pointers.size > 1) { start = null; gesture.multi = true; return; }
       if (e.pointerType === "mouse" && e.button !== 0) return;
       // Only the chart canvas itself: buttons, trade chips and drag handles keep their own taps.
       const valid = e.target instanceof HTMLCanvasElement;
+      // Touch and pen only: a mouse drag that ends on the canvas also fires click.
+      gesture = { valid: valid && e.pointerType !== "mouse", multi: false };
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, valid };
     };
     const move = (e: PointerEvent) => {
@@ -68,10 +79,15 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       start = null;
       if (!s || !s.valid || e.pointerId !== s.id || e.timeStamp - s.t > TAP_MS) return;
       if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > slop(e)) return;
-      const r = el.getBoundingClientRect();
-      const reach = RADIUS + ITEM / 2 + EDGE;
-      const clamp = (v: number, lo: number, hi: number) => (hi < lo ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
-      setAt({ x: clamp(e.clientX - r.left, reach, r.width - reach), y: clamp(e.clientY - r.top, reach, r.height - reach) });
+      openAt(e.clientX, e.clientY);
+    };
+    // Backup: the browser's own tap. Android Chrome fires click only for a real
+    // tap, with its own slop and timing, so a tap the check above misses (a bit of
+    // finger roll, a slow press) still opens the ring. Drags and pinches send none.
+    const click = (e: MouseEvent) => {
+      if (!gesture.valid || gesture.multi) return;
+      gesture = { valid: false, multi: false };
+      openAt(e.clientX, e.clientY);
     };
     const cancel = (e: PointerEvent) => { pointers.delete(e.pointerId); start = null; };
     // Android Chrome keeps a touch captured to the element it started on; when that
@@ -83,6 +99,7 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", cancel);
+    el.addEventListener("click", click);
     window.addEventListener("pointerup", forget, true);
     window.addEventListener("pointercancel", forget, true);
     return () => {
@@ -92,6 +109,7 @@ export function ChartQuickRing<T extends string>(props: QuickRingProps<T>) {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", cancel);
+      el.removeEventListener("click", click);
     };
   }, [containerRef, disabled]);
 
